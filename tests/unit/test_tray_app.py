@@ -90,6 +90,20 @@ class TestNotificationSanitization:
         assert "internal detail" not in rendered
         assert "(" not in rendered
 
+    def test_common_credential_formats_are_redacted_from_tool_names(self) -> None:
+        google_key = "AIzaSy" + "A" * 33
+        github_token = "github_pat_" + "a" * 30
+        slack_token = "xoxb-" + "b" * 24
+        for secret in (google_key, github_token, slack_token):
+            payload = notifications.build_notification(
+                VerdictDecision.BLOCK,
+                tool_name=f"run_{secret}",
+                agent_name="Cursor",
+                confidence_score=0.8,
+            )
+            rendered = f"{payload.title} {payload.body}"
+            assert secret not in rendered
+
     def test_non_finite_score_is_bounded(self) -> None:
         payload = notifications.build_notification(
             VerdictDecision.BLOCK, "tool", "agent", float("nan")
