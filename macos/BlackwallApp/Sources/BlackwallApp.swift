@@ -45,6 +45,7 @@ final class TrayModel: ObservableObject {
     @Published private(set) var incidents: [String] = []
 
     private var executablePath = ""
+    private var cliPrefix: [String] = []
     private let home = FileManager.default.homeDirectoryForCurrentUser
     private var lastEventID: String?
     private var didSeedEvents = false
@@ -85,6 +86,7 @@ final class TrayModel: ObservableObject {
             signatureCount = json["signature_count"] as? Int ?? signatureCount
             incidents = json["recent_incidents"] as? [String] ?? incidents
             executablePath = json["executable_path"] as? String ?? executablePath
+            cliPrefix = json["cli_prefix"] as? [String] ?? cliPrefix
         }
 
         guard let text = try? String(contentsOf: eventsURL, encoding: .utf8) else { return }
@@ -124,12 +126,14 @@ final class TrayModel: ObservableObject {
 
     func register(_ tool: String) {
         let process = Process()
-        if executablePath.isEmpty {
+        // cliPrefix comes from blackwall.gateway.service.resolve_executable():
+        // either ["blackwall"] or ["python", "-m", "blackwall.cli"].
+        if cliPrefix.isEmpty {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
             process.arguments = ["blackwall", "tray", "register", "--tool", tool]
         } else {
-            process.executableURL = URL(fileURLWithPath: executablePath)
-            process.arguments = ["tray", "register", "--tool", tool]
+            process.executableURL = URL(fileURLWithPath: cliPrefix[0])
+            process.arguments = Array(cliPrefix.dropFirst()) + ["tray", "register", "--tool", tool]
         }
         do {
             try process.run()

@@ -87,6 +87,7 @@ class TrayBridge:
                 recent_incidents=tuple(data.get("recent_incidents", ())),
                 updated_at=str(data.get("updated_at", "")),
                 executable_path=str(data.get("executable_path", "")),
+                cli_prefix=tuple(data.get("cli_prefix", ())),
             )
         except (OSError, ValueError, KeyError, TypeError):
             return None
@@ -125,21 +126,38 @@ class TrayBridge:
             verdict.confidence_score,
         )
         key = f"{verdict.decision.value}:{payload.body}"
-        if not self._allow_publication(key):
-            return None
-
-        event = {
-            "id": str(uuid.uuid4()),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "state": (
-                ProtectionState.BLOCKED.value
-                if verdict.decision == VerdictDecision.BLOCK
-                else ProtectionState.QUARANTINE.value
-            ),
-            "title": payload.title,
-            "body": payload.body,
-        }
         with self._locked():
+            # Status always advances, even when banner delivery is rate-limited.
+            current = self.read_status()
+            state = (
+                ProtectionState.BLOCKED
+                if verdict.decision == VerdictDecision.BLOCK
+                else ProtectionState.QUARANTINE
+            )
+            incident = f"{sanitize_label(context.tool_name)}: {payload.title}"
+            recent = ((incident,) + (current.recent_incidents if current else ()))[:5]
+            self.publish_status(
+                TraySnapshot(
+                    state=state,
+                    service_running=True,
+                    signature_count=current.signature_count if current else 0,
+                    recent_incidents=recent,
+                    updated_at=datetime.now(timezone.utc).isoformat(),
+                    executable_path=current.executable_path if current else "",
+                    cli_prefix=current.cli_prefix if current else (),
+                )
+            )
+
+            if not self._allow_publication(key):
+                return None
+
+            event = {
+                "id": str(uuid.uuid4()),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "state": state.value,
+                "title": payload.title,
+                "body": payload.body,
+            }
             self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             fd = os.open(self.events_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
@@ -148,26 +166,6 @@ class TrayBridge:
             finally:
                 os.chmod(self.events_path, 0o600)
             self._trim_events_locked()
-
-        # Keep the tray snapshot live: verdicts change the icon and incident list.
-        current = self.read_status()
-        state = (
-            ProtectionState.BLOCKED
-            if verdict.decision == VerdictDecision.BLOCK
-            else ProtectionState.QUARANTINE
-        )
-        incident = f"{sanitize_label(context.tool_name)}: {payload.title}"
-        recent = ((incident,) + (current.recent_incidents if current else ()))[:5]
-        self.publish_status(
-            TraySnapshot(
-                state=state,
-                service_running=True,
-                signature_count=current.signature_count if current else 0,
-                recent_incidents=recent,
-                updated_at=datetime.now(timezone.utc).isoformat(),
-                executable_path=current.executable_path if current else "",
-            )
-        )
         return payload
 
     def _trim_events_locked(self) -> None:

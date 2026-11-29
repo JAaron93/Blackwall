@@ -48,7 +48,7 @@ from blackwall.gateway.daemon import (
     write_pid_file,
 )
 from blackwall.gateway.server import MCPGatewayServer
-from blackwall.gateway.service import load_protected_env
+from blackwall.gateway.service import load_protected_env, resolve_executable
 from blackwall.gateway.upstream import UpstreamManager
 from blackwall.threat_intel.models import (
     ThreatIndicatorType,
@@ -1612,6 +1612,7 @@ def tray_status_command(db: Optional[str]) -> None:
         recent_incidents=(),
         updated_at=datetime.now(timezone.utc).isoformat(),
         executable_path=shutil.which("blackwall") or sys.executable,
+        cli_prefix=tuple(resolve_executable()),
     )
     bridge.publish_status(snapshot)
     console.print(

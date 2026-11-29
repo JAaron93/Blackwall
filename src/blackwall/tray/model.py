@@ -31,6 +31,7 @@ class TraySnapshot:
     recent_incidents: tuple[str, ...] = ()
     updated_at: str = ""
     executable_path: str = ""
+    cli_prefix: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -40,6 +41,7 @@ class TraySnapshot:
             "recent_incidents": list(self.recent_incidents),
             "updated_at": self.updated_at,
             "executable_path": self.executable_path,
+            "cli_prefix": list(self.cli_prefix),
         }
 
     def to_json(self) -> str:

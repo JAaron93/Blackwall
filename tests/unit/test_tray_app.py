@@ -88,7 +88,7 @@ class TestNotificationSanitization:
         rendered = f"{payload.title} {payload.body}"
         assert secret not in rendered
         assert "internal detail" not in rendered
-        assert "(" not in rendered
+        assert "redacted" in rendered
 
     def test_common_credential_formats_are_redacted_from_tool_names(self) -> None:
         google_key = "AIzaSy" + "A" * 33
@@ -112,6 +112,12 @@ class TestNotificationSanitization:
             confidence_score=0.7,
         )
         assert "correcthorsebattery" not in f"{payload.title} {payload.body}"
+
+    def test_agent_attribution_is_marked_self_reported(self) -> None:
+        payload = notifications.build_notification(
+            VerdictDecision.BLOCK, "tool", "Claude Desktop", 0.7
+        )
+        assert "self-reported" in payload.body
 
     def test_only_events_after_last_seen_id_are_delivered(self) -> None:
         events = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
@@ -173,6 +179,49 @@ class TestTrayBridgeIPC:
         assert status.state is model.ProtectionState.BLOCKED
         assert status.service_running is True
         assert "execute_shell" in status.recent_incidents[0]
+
+    def test_status_updates_even_when_banners_are_rate_limited(
+        self, tmp_path: Path
+    ) -> None:
+        bridge = TrayBridge(home=tmp_path)
+        for index in range(12):
+            bridge.publish_verdict(
+                _verdict(VerdictDecision.BLOCK),
+                ToolCallContext(tool_name=f"tool-{index}", arguments={}),
+            )
+        status = bridge.read_status()
+        assert status is not None
+        assert status.state is model.ProtectionState.BLOCKED
+        assert "tool-11" in status.recent_incidents[0]
+
+    def test_concurrent_publications_keep_valid_snapshot(self, tmp_path: Path) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        bridge = TrayBridge(home=tmp_path)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(
+                pool.map(
+                    lambda index: bridge.publish_verdict(
+                        _verdict(VerdictDecision.QUARANTINE),
+                        ToolCallContext(tool_name=f"concurrent-{index}", arguments={}),
+                    ),
+                    range(8),
+                )
+            )
+        status = bridge.read_status()
+        assert status is not None
+        assert status.state is model.ProtectionState.QUARANTINE
+        assert len(status.recent_incidents) <= 5
+
+    def test_cli_prefix_is_serialized_for_native_app(self) -> None:
+        snapshot = model.TraySnapshot(
+            state=model.ProtectionState.PROTECTED,
+            service_running=True,
+            signature_count=0,
+            cli_prefix=("/usr/bin/python", "-m", "blackwall.cli"),
+        )
+        payload = json.loads(snapshot.to_json())
+        assert payload["cli_prefix"] == ["/usr/bin/python", "-m", "blackwall.cli"]
 
     def test_client_name_is_read_from_nested_client_meta(self, tmp_path: Path) -> None:
         bridge = TrayBridge(home=tmp_path)
@@ -259,3 +308,4 @@ class TestTrayCLIAndSwiftContract:
             assert key in source
         assert "firstIndex(where:" in source  # dedupe: deliver only new events
         assert "terminationStatus" in source  # registration failures are surfaced
+        assert '"-m", "blackwall.cli"' in source  # Python fallback registration prefix

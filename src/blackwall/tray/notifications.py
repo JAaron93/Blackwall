@@ -55,7 +55,7 @@ def build_notification(
     score = min(1.0, max(0.0, score))
     body = (
         f"Tool: {_sanitize(tool_name)} | "
-        f"Agent: {_sanitize(agent_name or 'unknown')} | "
+        f"Agent (self-reported): {_sanitize(agent_name or 'unknown')} | "
         f"Risk: {score:.0%}"
     )
     return NotificationPayload(title=title, body=body)
