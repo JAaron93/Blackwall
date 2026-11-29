@@ -325,3 +325,11 @@ Blackwall is divided into two distinct product tiers, with the MCP Gateway servi
 ## 16. Dependency Version Governance (Version-Free Rules — Review Agents)
 
 * **Version-Free Rules enforcement**: Dependency version ranges live exclusively in the manifests (`pyproject.toml`, `crates/blackwall_core_rs/Cargo.toml`); vendor dependency metadata is the authoritative reference (PyPI/crates.io registry JSON, `importlib.metadata`, the `uv lock` PubGrub narrative). Never quote rule-prose version numbers as constraints and never ask contributors to raise or lower manifests to match stale prose (era-specific prose numbers are drift evidence, not requirements — see `.agents/rules/architecture_and_security.md` §108 for the labeled `opentelemetry-api<=1.44` era trail). Review comments on dependency versions MUST cite the active manifest, not historical rule text. Living rulebooks MUST reference version series only (e.g. "the legacy pytest major line"); archived specs (`.kiro/specs/**`) and dated ADRs (`docs/adr/**`) are immutable snapshot exceptions, and a diff that changes a manifest constraint MUST NOT also edit rule-prose version numbers (and vice versa), while non-version prose guidance co-edits remain allowed.
+
+---
+
+## 18. macOS Menu-Bar Tray IPC Review Scope & Anti-Oscillation
+
+- **Boundary Condition (mirrors `.agents/rules/architecture_and_security.md` §114):** Verify tray IPC files are `0600`, atomic, bounded, and cross-process locked; verdict publication is rate-limited/deduplicated; banner suppression never stales the status snapshot; notification text uses credential-redacted allowlisted labels and marks client-reported agent names as self-reported; tool registration preserves existing configs and uses the full CLI prefix including the `python -m blackwall.cli` fallback.
+- **Best-Effort Scope:** Native banners and Python audit hooks are observability, not an OS sandbox. Do NOT flag them for allowing raw `ctypes`/native syscalls or same-user filesystem tampering; those require an OS-level sandbox and are outside the specified Core scope.
+- **Anti-Oscillation:** Apply the §17 thread-hygiene directive here too: do not re-flag resolved tray/IPC comments under a new variant or log-size/tooling pedantry without a failing test. Flag only reproducible logic defects in the PR's own code; otherwise pass the review.

@@ -157,7 +157,7 @@ blackwall hook uninstall
 
 #### macOS menu bar tray
 
-The native SwiftUI menu bar app source lives in [`macos/BlackwallApp`](macos/BlackwallApp) and builds with `swift build --package-path macos/BlackwallApp`. It polls the protected `~/.blackwall/tray_status.json` snapshot and `~/.blackwall/tray_events.jsonl` event log, switching its shield icon between protected/quarantine/blocked states and presenting native notifications for `BLOCK`/`QUARANTINE` verdicts. Notify payloads contain only allowlisted tool/agent names and a bounded risk percentage — no raw payloads or credentials.
+The native SwiftUI menu bar app source lives in [`macos/BlackwallApp`](macos/BlackwallApp) and builds with `swift build --package-path macos/BlackwallApp`. It polls the protected `~/.blackwall/tray_status.json` snapshot and `~/.blackwall/tray_events.jsonl` event log, switching its shield icon between protected/quarantine/blocked states and presenting native notifications for `BLOCK`/`QUARANTINE` verdicts. Notification payloads contain only allowlisted, credential-redacted tool/agent names and a bounded risk percentage — no raw payloads or credentials.
 
 ```bash
 blackwall tray status                       # publish the current tray snapshot

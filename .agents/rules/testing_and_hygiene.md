@@ -11,6 +11,7 @@
 
 ## 4. Audit Hook Isolation in Test Suites
 * **Rule:** Tests evaluating `sys.addaudithook` MUST defer import to function scope or isolated subprocesses. Never import hook-registering code at global module scope in test files to avoid polluting global runtime state across unrelated test modules.
+* **Rule (Registration Is Irreversible):** `sys.addaudithook` cannot be unregistered. Tests that call bootstrap functions directly MUST stub the registration helper (e.g. `_register_critical_guard`) with `monkeypatch`; real attachment MUST be verified in isolated child processes so the pytest process is never polluted.
 
 ## 5. Mock Credential Hygiene for Secret Scanners
 * **Rule (Honey-Tokens and Synthetics):** When creating synthetic test inputs or honey-token strings in unit/integration tests, NEVER use strings containing cloud provider keyword patterns (e.g. `AWS_KEY`, `AKIA`, `SLACK_TOKEN`) or high-entropy literals with `secret_`/`key_`/`pass_` prefixes. Always use generic prefixes such as `BW_SYNTHETIC_MOCK_SECRET_0192` to prevent secret scanners (GitGuardian) from triggering false-positive alerts.
@@ -34,6 +35,7 @@
 
 ## 11. Worktree Environment Path Alignment
 * **Rule:** When executing test suites inside isolated git worktrees, ensure `pip install -e .` is run or pass `PYTHONPATH=src` so pytest imports modules from the current worktree rather than stale global site-packages.
+* **Rule (Worktree Artifacts & Dependency Sync):** Fresh worktrees omit gitignored `_core_rs*.so` builds and `.env` API credentials, so Rust-binding and live-demo tests fail environmentally; copy compiled artifacts with `rsync` and compare the failing subset against pristine `main` before attributing regressions. `uv sync` without `--extra dev` strips dev tools from the project venv — use `uv sync --extra dev` and `uv pip check --python .venv/bin/python` after housekeeping.
 
 ## 12. Hypothesis Test Scope Isolation
 * **Rule:** Property test modules MUST NOT call `settings.load_profile()` or `settings.register_profile()` at module import scope. Decorate individual test functions with `@settings(max_examples=100)` to prevent cross-test settings mutation.

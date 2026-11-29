@@ -177,6 +177,11 @@
       "id": "audit-hook-best-effort-anti-oscillation",
       "rule": "Python audit hook bootstrap (src/blackwall/audit/bootstrap.py, TASK-F02) is best-effort Python-level observability, NOT an OS sandbox. CPython audit events cannot see raw syscalls via ctypes, and a same-user attacker with filesystem write access can tamper with site-packages or shell startup files. Do NOT flag the implementation for failing to contain such attackers, for not enumerating every mutation API variant (os.truncate/chmod, .zshenv, HOME spoofing, DB lock races), or for startup-time trust checks that cannot use __main__ identity before Python populates it. The inherited BLACKWALL_AUDIT_DISABLED opt-out was intentionally removed; do not request it back. Do not re-flag resolved review threads or open a new speculative bypass each iteration: flag only reproducible logic defects in this PR's own code backed by a failing unit/property/BDD test, otherwise pass the review. Required unit + property + component-BDD + enterprise-mesh-BDD coverage for TASK-F02 is already present.",
       "severity": "high"
+    },
+    {
+      "id": "tray-ipc-boundary",
+      "rule": "macOS menu-bar tray IPC and notification boundary (mirrors .agents/rules/architecture_and_security.md §114): verify ~/.blackwall status/event files are 0600, atomic, bounded, and cross-process locked; verdict publication is rate-limited/deduplicated and banner suppression never stales tray status; notification labels are credential-redacted and agent names are marked self-reported because _meta.client_name is caller-controlled; one-click MCP registration preserves unrelated config keys and uses the full CLI prefix including the python -m blackwall.cli fallback. Native banners and Python audit hooks are observability, not an OS sandbox: do not flag them for raw ctypes/native syscalls or same-user filesystem tampering. Do not re-flag resolved tray/IPC comments under a new variant without a failing test; pass reviews whose only remaining observations are speculative best-effort limitations.",
+      "severity": "high"
     }
   ]
 }
