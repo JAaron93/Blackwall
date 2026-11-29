@@ -10,6 +10,9 @@ from blackwall.models import VerdictDecision
 
 _ALLOWED_CHARS = re.compile(r"[^A-Za-z0-9 ._/-]+")
 _ENV_TOKEN = re.compile(r"[A-Z][A-Z0-9_]{6,}")
+_SENSITIVE_ASSIGNMENT = re.compile(
+    r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*\S+"
+)
 _BEARER_TOKEN = re.compile(
     r"(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{10,}|"
     r"github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|"
@@ -27,6 +30,7 @@ class NotificationPayload:
 
 def _sanitize(value: object, limit: int = 48) -> str:
     text = str(value if value is not None else "")
+    text = _SENSITIVE_ASSIGNMENT.sub("[redacted]", text)
     text = _BEARER_TOKEN.sub("[redacted]", text)
     text = _ENV_TOKEN.sub("[redacted]", text)
     text = _ALLOWED_CHARS.sub(" ", text)
@@ -55,3 +59,22 @@ def build_notification(
         f"Risk: {score:.0%}"
     )
     return NotificationPayload(title=title, body=body)
+
+
+def sanitize_label(value: object) -> str:
+    """Public wrapper for the allowlisted tool/agent label sanitizer."""
+    return _sanitize(value)
+
+
+def select_new_events(
+    events: list[dict[str, object]], last_id: str | None
+) -> list[dict[str, object]]:
+    """Return only events strictly after ``last_id`` (old IDs are never re-delivered)."""
+    if last_id is None:
+        return []
+    ids = [event.get("id") for event in events]
+    try:
+        index = ids.index(last_id)
+    except ValueError:
+        return []
+    return events[index + 1 :]

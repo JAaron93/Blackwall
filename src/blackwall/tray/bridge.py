@@ -2,26 +2,37 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import tempfile
+import time
 import uuid
+from collections import deque
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from blackwall.models import ToolCallContext, Verdict, VerdictDecision
 from blackwall.tray.model import ProtectionState, TraySnapshot
-from blackwall.tray.notifications import NotificationPayload, build_notification
+from blackwall.tray.notifications import (
+    NotificationPayload,
+    build_notification,
+    sanitize_label,
+)
 
 MAX_EVENTS = 50
+NOTIFY_WINDOW_SECONDS = 60.0
+MAX_NOTIFICATIONS_PER_WINDOW = 5
+DEDUP_WINDOW_SECONDS = 10.0
 
 
 class TrayBridge:
-    """Publishes status snapshots and sanitized verdict events to ``~/.blackwall``.
+    """Publishes bounded, sanitized status/verdict events to ``~/.blackwall``.
 
-    The Swift menu-bar app polls these small files every two seconds. Files are
-    mode 0600 because even sanitized telemetry is internal security state.
+    The Swift menu-bar app polls these small mode-0600 files every two seconds.
+    Publication is rate-limited so a rogue agent cannot flood native banners.
     """
 
     def __init__(self, home: Path | None = None) -> None:
@@ -30,6 +41,10 @@ class TrayBridge:
         self.directory = base / ".blackwall"
         self.status_path = self.directory / "tray_status.json"
         self.events_path = self.directory / "tray_events.jsonl"
+        self.lock_path = self.directory / "tray_events.lock"
+        self._recent_publications: deque[float] = deque()
+        self._last_key: str | None = None
+        self._last_publication = 0.0
 
     def _atomic_write(self, path: Path, content: str) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -45,6 +60,18 @@ class TrayBridge:
         os.chmod(path, 0o600)
         return path
 
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+        os.chmod(self.lock_path, 0o600)
+
     def publish_status(self, snapshot: TraySnapshot) -> Path:
         return self._atomic_write(self.status_path, snapshot.to_json())
 
@@ -59,22 +86,48 @@ class TrayBridge:
                 signature_count=int(data.get("signature_count", 0)),
                 recent_incidents=tuple(data.get("recent_incidents", ())),
                 updated_at=str(data.get("updated_at", "")),
+                executable_path=str(data.get("executable_path", "")),
             )
         except (OSError, ValueError, KeyError, TypeError):
             return None
+
+    def _allow_publication(self, key: str) -> bool:
+        now = time.monotonic()
+        while self._recent_publications and now - self._recent_publications[0] > NOTIFY_WINDOW_SECONDS:
+            self._recent_publications.popleft()
+        if key == self._last_key and now - self._last_publication < DEDUP_WINDOW_SECONDS:
+            return False
+        if len(self._recent_publications) >= MAX_NOTIFICATIONS_PER_WINDOW:
+            return False
+        self._recent_publications.append(now)
+        self._last_key = key
+        self._last_publication = now
+        return True
 
     def publish_verdict(
         self,
         verdict: Verdict,
         context: ToolCallContext,
         agent_name: str | None = None,
-    ) -> NotificationPayload:
+    ) -> NotificationPayload | None:
+        metadata = context.metadata or {}
+        client_meta = metadata.get("client_meta")
+        resolved_agent = agent_name
+        if resolved_agent is None and isinstance(client_meta, dict):
+            resolved_agent = client_meta.get("client_name")
+        if resolved_agent is None:
+            resolved_agent = metadata.get("client_name")
+
         payload = build_notification(
             verdict.decision,
             context.tool_name,
-            agent_name or (context.metadata or {}).get("client_name"),
+            resolved_agent,
             verdict.confidence_score,
         )
+        key = f"{verdict.decision.value}:{payload.body}"
+        if not self._allow_publication(key):
+            return None
+
         event = {
             "id": str(uuid.uuid4()),
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -86,17 +139,38 @@ class TrayBridge:
             "title": payload.title,
             "body": payload.body,
         }
-        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(self.events_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        try:
-            with os.fdopen(fd, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(event, sort_keys=True) + "\n")
-        finally:
-            os.chmod(self.events_path, 0o600)
-        self._trim_events()
+        with self._locked():
+            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd = os.open(self.events_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                with os.fdopen(fd, "a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(event, sort_keys=True) + "\n")
+            finally:
+                os.chmod(self.events_path, 0o600)
+            self._trim_events_locked()
+
+        # Keep the tray snapshot live: verdicts change the icon and incident list.
+        current = self.read_status()
+        state = (
+            ProtectionState.BLOCKED
+            if verdict.decision == VerdictDecision.BLOCK
+            else ProtectionState.QUARANTINE
+        )
+        incident = f"{sanitize_label(context.tool_name)}: {payload.title}"
+        recent = ((incident,) + (current.recent_incidents if current else ()))[:5]
+        self.publish_status(
+            TraySnapshot(
+                state=state,
+                service_running=True,
+                signature_count=current.signature_count if current else 0,
+                recent_incidents=recent,
+                updated_at=datetime.now(timezone.utc).isoformat(),
+                executable_path=current.executable_path if current else "",
+            )
+        )
         return payload
 
-    def _trim_events(self) -> None:
+    def _trim_events_locked(self) -> None:
         events = self.events(limit=MAX_EVENTS * 2)
         if len(events) <= MAX_EVENTS:
             return

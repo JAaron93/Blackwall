@@ -44,6 +44,7 @@ final class TrayModel: ObservableObject {
     @Published private(set) var signatureCount = 0
     @Published private(set) var incidents: [String] = []
 
+    private var executablePath = ""
     private let home = FileManager.default.homeDirectoryForCurrentUser
     private var lastEventID: String?
     private var didSeedEvents = false
@@ -83,6 +84,7 @@ final class TrayModel: ObservableObject {
             state = json["state"] as? String ?? state
             signatureCount = json["signature_count"] as? Int ?? signatureCount
             incidents = json["recent_incidents"] as? [String] ?? incidents
+            executablePath = json["executable_path"] as? String ?? executablePath
         }
 
         guard let text = try? String(contentsOf: eventsURL, encoding: .utf8) else { return }
@@ -91,15 +93,17 @@ final class TrayModel: ObservableObject {
             guard let data = line.data(using: .utf8) else { return nil }
             return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         }
-        if !didSeedEvents {
+        guard didSeedEvents, let marker = lastEventID else {
             didSeedEvents = true
             lastEventID = events.last?["id"] as? String
             return
         }
-        for event in events {
-            guard let identifier = event["id"] as? String, identifier != lastEventID else {
-                continue
-            }
+        guard let index = events.firstIndex(where: { ($0["id"] as? String) == marker }) else {
+            lastEventID = events.last?["id"] as? String
+            return
+        }
+        for event in events[(index + 1)...] {
+            guard let identifier = event["id"] as? String else { continue }
             lastEventID = identifier
             deliver(event)
         }
@@ -120,9 +124,29 @@ final class TrayModel: ObservableObject {
 
     func register(_ tool: String) {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["blackwall", "tray", "register", "--tool", tool]
-        try? process.run()
+        if executablePath.isEmpty {
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.arguments = ["blackwall", "tray", "register", "--tool", tool]
+        } else {
+            process.executableURL = URL(fileURLWithPath: executablePath)
+            process.arguments = ["tray", "register", "--tool", tool]
+        }
+        do {
+            try process.run()
+            process.waitUntilExit()
+            if process.terminationStatus != 0 {
+                showError("Registration failed for \(tool) (exit \(process.terminationStatus)).")
+            }
+        } catch {
+            showError("Could not launch Blackwall for \(tool): \(error.localizedDescription)")
+        }
+    }
+
+    private func showError(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Blackwall"
+        alert.informativeText = message
+        alert.runModal()
     }
 }
 

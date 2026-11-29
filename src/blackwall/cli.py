@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
 import sys
 from datetime import datetime, timezone
@@ -1610,6 +1611,7 @@ def tray_status_command(db: Optional[str]) -> None:
         signature_count=signature_count,
         recent_incidents=(),
         updated_at=datetime.now(timezone.utc).isoformat(),
+        executable_path=shutil.which("blackwall") or sys.executable,
     )
     bridge.publish_status(snapshot)
     console.print(

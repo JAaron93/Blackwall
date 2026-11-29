@@ -46,4 +46,5 @@ def test_event_log_is_bounded(count: int) -> None:
         context = ToolCallContext(tool_name="tool", arguments={})
         for _ in range(count):
             bridge.publish_verdict(verdict, context)
-        assert len(bridge.events()) <= 50
+        if count:
+            assert len(bridge.events_path.read_text().splitlines()) <= 50

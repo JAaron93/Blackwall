@@ -30,6 +30,7 @@ class TraySnapshot:
     signature_count: int
     recent_incidents: tuple[str, ...] = ()
     updated_at: str = ""
+    executable_path: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -38,6 +39,7 @@ class TraySnapshot:
             "signature_count": self.signature_count,
             "recent_incidents": list(self.recent_incidents),
             "updated_at": self.updated_at,
+            "executable_path": self.executable_path,
         }
 
     def to_json(self) -> str:

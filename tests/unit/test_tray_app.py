@@ -104,6 +104,23 @@ class TestNotificationSanitization:
             rendered = f"{payload.title} {payload.body}"
             assert secret not in rendered
 
+    def test_password_assignment_is_redacted_from_tool_name(self) -> None:
+        payload = notifications.build_notification(
+            VerdictDecision.BLOCK,
+            tool_name="read_file password=correcthorsebattery",
+            agent_name="Cursor",
+            confidence_score=0.7,
+        )
+        assert "correcthorsebattery" not in f"{payload.title} {payload.body}"
+
+    def test_only_events_after_last_seen_id_are_delivered(self) -> None:
+        events = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+        assert notifications.select_new_events(events, "a") == [
+            {"id": "b"},
+            {"id": "c"},
+        ]
+        assert notifications.select_new_events(events, None) == []
+
     def test_non_finite_score_is_bounded(self) -> None:
         payload = notifications.build_notification(
             VerdictDecision.BLOCK, "tool", "agent", float("nan")
@@ -134,12 +151,39 @@ class TestTrayBridgeIPC:
         assert stat.S_IMODE(bridge.events_path.stat().st_mode) == 0o600
         assert "internal detail" not in bridge.events_path.read_text()
 
-    def test_events_are_bounded(self, tmp_path: Path) -> None:
+    def test_events_are_bounded_and_rate_limited(self, tmp_path: Path) -> None:
         bridge = TrayBridge(home=tmp_path)
         context = ToolCallContext(tool_name="tool", arguments={})
-        for _ in range(120):
-            bridge.publish_verdict(_verdict(VerdictDecision.BLOCK), context)
-        assert len(bridge.events()) <= 50
+        for index in range(120):
+            bridge.publish_verdict(
+                _verdict(VerdictDecision.BLOCK),
+                ToolCallContext(tool_name=f"tool-{index}", arguments={}),
+            )
+        stored_lines = len(bridge.events_path.read_text().splitlines())
+        assert stored_lines <= 50
+        assert bridge.lock_path.is_file()
+        assert stat.S_IMODE(bridge.lock_path.stat().st_mode) == 0o600
+
+    def test_publish_verdict_updates_live_status(self, tmp_path: Path) -> None:
+        bridge = TrayBridge(home=tmp_path)
+        context = ToolCallContext(tool_name="execute_shell", arguments={})
+        bridge.publish_verdict(_verdict(VerdictDecision.BLOCK), context)
+        status = bridge.read_status()
+        assert status is not None
+        assert status.state is model.ProtectionState.BLOCKED
+        assert status.service_running is True
+        assert "execute_shell" in status.recent_incidents[0]
+
+    def test_client_name_is_read_from_nested_client_meta(self, tmp_path: Path) -> None:
+        bridge = TrayBridge(home=tmp_path)
+        context = ToolCallContext(
+            tool_name="tool",
+            arguments={},
+            metadata={"client_meta": {"client_name": "Cursor"}},
+        )
+        payload = bridge.publish_verdict(_verdict(VerdictDecision.BLOCK), context)
+        assert payload is not None
+        assert "Cursor" in payload.body
 
 
 class TestToolRegistration:
@@ -181,7 +225,12 @@ class TestGatewayTrayIntegration:
         )
         import asyncio
 
-        asyncio.run(server._evaluate_and_execute(1, context, {}))
+        async def run() -> None:
+            await server._evaluate_and_execute(1, context, {})
+            if server._tray_tasks:
+                await asyncio.gather(*server._tray_tasks)
+
+        asyncio.run(run())
         bridge.publish_verdict.assert_called_once()
         assert bridge.publish_verdict.call_args.args[0] is verdict
 
@@ -208,3 +257,5 @@ class TestTrayCLIAndSwiftContract:
         assert "shield" in source
         for key in ("claude-desktop", "cursor", "warp", "antigravity"):
             assert key in source
+        assert "firstIndex(where:" in source  # dedupe: deliver only new events
+        assert "terminationStatus" in source  # registration failures are surfaced
