@@ -73,6 +73,7 @@ class MCPGatewayServer:
         allowed_origins: list[str] | None = None,
         allowed_hosts: list[str] | None = None,
         environment_role: str = "production",
+        tray_bridge: Any | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -93,6 +94,7 @@ class MCPGatewayServer:
         self.synthesizer = synthesizer or ResponseSynthesizer()
         self.resolver = resolver
         self.downstream_handler = downstream_handler
+        self.tray_bridge = tray_bridge
         self.timeout_seconds = timeout_seconds
 
         self.allowed_origins = set(allowed_origins or [])
@@ -478,6 +480,12 @@ class MCPGatewayServer:
                     VerdictDecision.BLOCK,
                     VerdictDecision.QUARANTINE,
                 ):
+                    if self.tray_bridge is not None:
+                        try:
+                            self.tray_bridge.publish_verdict(verdict, context)
+                        except Exception as exc:
+                            # Telemetry must never delay or fail verdict synthesis.
+                            logger.debug("Tray bridge publish failed: %s", exc)
                     err_response = self.synthesizer.synthesize_verdict(
                         verdict, req_id
                     )
