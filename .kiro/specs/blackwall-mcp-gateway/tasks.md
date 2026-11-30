@@ -319,7 +319,7 @@ Implement the global Python runtime audit hook bootstrap manager across macOS (A
 4. `hook uninstall` restores original `sitecustomize.py` state with byte-for-byte fidelity.
 5. All unit tests pass.
 
-* [ ] **TASK-F03: Implement macOS Menu Bar Tray Application & System Notifications**
+* [x] **TASK-F03: Implement macOS Menu Bar Tray Application & System Notifications**
 
 **Dependencies:** TASK-F01, TASK-C01
 

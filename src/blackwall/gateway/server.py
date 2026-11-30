@@ -73,6 +73,7 @@ class MCPGatewayServer:
         allowed_origins: list[str] | None = None,
         allowed_hosts: list[str] | None = None,
         environment_role: str = "production",
+        tray_bridge: Any | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -93,6 +94,7 @@ class MCPGatewayServer:
         self.synthesizer = synthesizer or ResponseSynthesizer()
         self.resolver = resolver
         self.downstream_handler = downstream_handler
+        self.tray_bridge = tray_bridge
         self.timeout_seconds = timeout_seconds
 
         self.allowed_origins = set(allowed_origins or [])
@@ -100,6 +102,7 @@ class MCPGatewayServer:
 
         self._sse_sessions: dict[str, asyncio.Queue[str]] = {}
         self._shutdown_event = asyncio.Event()
+        self._tray_tasks: set[asyncio.Task[None]] = set()
 
         self._app: web.Application | None = None
         self._runner: web.AppRunner | None = None
@@ -459,6 +462,15 @@ class MCPGatewayServer:
             if not eval_task.done():
                 eval_task.cancel()
 
+    def _on_tray_publish_done(self, task: asyncio.Task[None]) -> None:
+        self._tray_tasks.discard(task)
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            # Telemetry must never fail or delay verdict synthesis.
+            logger.debug("Tray bridge publish failed: %s", exc)
+
     async def _evaluate_and_execute(
         self,
         req_id: Any,
@@ -478,6 +490,14 @@ class MCPGatewayServer:
                     VerdictDecision.BLOCK,
                     VerdictDecision.QUARANTINE,
                 ):
+                    if self.tray_bridge is not None:
+                        task = asyncio.create_task(
+                            asyncio.to_thread(
+                                self.tray_bridge.publish_verdict, verdict, context
+                            )
+                        )
+                        self._tray_tasks.add(task)
+                        task.add_done_callback(self._on_tray_publish_done)
                     err_response = self.synthesizer.synthesize_verdict(
                         verdict, req_id
                     )

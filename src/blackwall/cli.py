@@ -17,8 +17,10 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -46,13 +48,21 @@ from blackwall.gateway.daemon import (
     write_pid_file,
 )
 from blackwall.gateway.server import MCPGatewayServer
-from blackwall.gateway.service import load_protected_env
+from blackwall.gateway.service import load_protected_env, resolve_executable
 from blackwall.gateway.upstream import UpstreamManager
 from blackwall.threat_intel.models import (
     ThreatIndicatorType,
     ThreatIntelResponse,
 )
 from blackwall.threat_intel.orchestrator import ThreatIntelOrchestrator
+from blackwall.tray import (
+    KNOWN_TARGETS,
+    TrayBridge,
+    TraySnapshot,
+    derive_state,
+    find_target,
+    register_tool,
+)
 
 logger = logging.getLogger("blackwall.cli")
 console = Console()
@@ -1045,6 +1055,7 @@ async def _run_gateway(
     upstream_mgr: Optional[UpstreamManager],
     db_path: str,
     policy_path: Optional[str] = None,
+    tray_bridge: Optional[TrayBridge] = None,
 ) -> None:
     """Internal coroutine to run the MCP gateway server."""
     repo = None
@@ -1113,6 +1124,7 @@ async def _run_gateway(
             auth_token=auth_token,
             resolver=resolver,
             downstream_handler=downstream_handler,
+            tray_bridge=tray_bridge,
         )
 
         loop = asyncio.get_running_loop()
@@ -1343,6 +1355,7 @@ def serve_command(
                 upstream_mgr=upstream_mgr,
                 db_path=resolved_db,
                 policy_path=policy_path,
+                tray_bridge=TrayBridge(),
             )
         )
     except click.ClickException:
@@ -1561,6 +1574,69 @@ def hook_status_command() -> None:
     console.print(f"Audit hook bootstrap: {installed}; runtime hook: {state}")
     for path in status["paths"]:
         console.print(f"  - {path}")
+
+
+@cli.group(name="tray")
+def tray_group() -> None:
+    """Manage the macOS menu-bar tray bridge and tool registrations."""
+
+
+@tray_group.command(name="status")
+@click.option("--db", default=None, help="Threat signature database path.")
+def tray_status_command(db: Optional[str]) -> None:
+    """Publish the current tray status snapshot to ~/.blackwall."""
+    bridge = TrayBridge()
+    pid_path = Path.home() / ".blackwall" / "blackwall.pid"
+    pid = read_pid_file(pid_path)
+    running = bool(pid and is_process_alive(pid) and is_blackwall_process(pid))
+
+    signature_count = 0
+    resolved_db = (
+        Path(db).expanduser().resolve()
+        if db
+        else Path.home() / ".blackwall" / "threat_signatures.db"
+    )
+    if resolved_db.is_file():
+        try:
+            stats, _incidents, error = asyncio.run(_get_db_status(str(resolved_db)))
+            if error is None and stats is not None:
+                signature_count = int(stats.get("totalSignatures", 0))
+        except Exception as exc:
+            logger.debug("Tray status could not read threat DB: %s", exc)
+
+    state = derive_state(running)
+    snapshot = TraySnapshot(
+        state=state,
+        service_running=running,
+        signature_count=signature_count,
+        recent_incidents=(),
+        updated_at=datetime.now(timezone.utc).isoformat(),
+        executable_path=shutil.which("blackwall") or sys.executable,
+        cli_prefix=tuple(resolve_executable()),
+    )
+    bridge.publish_status(snapshot)
+    console.print(
+        f"Tray state: {state.value}; service: {'running' if running else 'stopped'}; "
+        f"signatures: {signature_count}"
+    )
+
+
+@tray_group.command(name="register")
+@click.option(
+    "--tool",
+    "tool_key",
+    required=True,
+    type=click.Choice([target.key for target in KNOWN_TARGETS], case_sensitive=False),
+    help="Developer tool whose MCP config should register the local gateway.",
+)
+def tray_register_command(tool_key: str) -> None:
+    """Register the local MCP endpoint in a supported developer tool config."""
+    try:
+        target = find_target(tool_key)
+        path = register_tool(target)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    console.print(f"Registered Blackwall MCP in {target.label}: {path}")
 
 
 # Entry point aliases

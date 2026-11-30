@@ -155,6 +155,17 @@ blackwall hook uninstall
 
 `install` injects a marked bootstrap into `sitecustomize.py` before user code executes; `uninstall` removes only that block and leaves existing customizations untouched. The active hook raises `PermissionError` on blocked Python-level OS escapes such as `subprocess.Popen`, `os.system`, and `socket.connect` before the syscall is dispatched, and protects its own bootstrap files and login persistence paths from tampering. This is best-effort Python-level observability — direct syscalls through `ctypes` are outside Python audit event coverage and need an OS-level sandbox for containment. Only genuine `pip`/PEP-517 build frontends and trusted `blackwall` CLI entry points in the active Python environment are exempt; script names, arguments, or inherited environment variables cannot opt out. An unusable incident database at `~/.blackwall/audit.db` is quarantined and recreated; if recovery fails, the interpreter exits rather than running unprotected user code. The database location is derived from the user's home, not inherited from the launching process's environment.
 
+#### macOS menu bar tray
+
+The native SwiftUI menu bar app source lives in [`macos/BlackwallApp`](macos/BlackwallApp) and builds with `swift build --package-path macos/BlackwallApp`. It polls the protected `~/.blackwall/tray_status.json` snapshot and `~/.blackwall/tray_events.jsonl` event log, switching its shield icon between protected/quarantine/blocked states and presenting native notifications for `BLOCK`/`QUARANTINE` verdicts. Notification payloads contain only allowlisted, credential-redacted tool/agent names and a bounded risk percentage — no raw payloads or credentials.
+
+```bash
+blackwall tray status                       # publish the current tray snapshot
+blackwall tray register --tool cursor       # also: claude-desktop, warp, antigravity
+```
+
+Registration writes the local MCP endpoint into the selected tool's config without dropping existing keys. `.app`/`.dmg` packaging is handled by the release pipeline (TASK-F04).
+
 ---
 
 ## 🛡️ MCP Gateway Demos
