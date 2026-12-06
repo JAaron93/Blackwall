@@ -269,8 +269,14 @@ class TestGitHubReleaseWorkflowContract:
         # RAW_TAG must be exported for Python subprocess validation
         assert "export RAW_TAG" in raw
 
-        # Tagged releases must fail closed if signing or notary secrets are missing
+        # Tagged releases must fail closed if signing or notary secrets are missing,
+        # and manual workflow_dispatch runs must never publish a GitHub Release.
         assert "Developer ID signing secrets are required for tagged releases" in raw
+        assert 'GITHUB_REF_PATH: ${{ github.ref }}' in raw
+        assert (
+            workflow["jobs"]["release"]["if"]
+            == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+        )
 
     def test_entitlements_and_signing_order_preserve_hardened_runtime(
         self, tmp_path: Path
