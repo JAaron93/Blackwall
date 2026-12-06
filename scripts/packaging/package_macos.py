@@ -258,6 +258,7 @@ def assemble_app_bundle(
         'SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"\n'
         'PY_HOME="$SCRIPT_DIR/../Resources/python"\n'
         "export PYTHONNOUSERSITE=1\n"
+        "export PYTHONDONTWRITEBYTECODE=1\n"
         'exec "$PY_HOME/bin/python3" -m blackwall.cli "$@"\n',
         encoding="utf-8",
     )
@@ -364,6 +365,7 @@ def run_packaged_jev_smoke_test(app_path: Path) -> None:
         if key not in {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "BW_SEMANTIC_BACKEND"}
     }
     env["PYTHONNOUSERSITE"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
 
     ver_proc = subprocess.run(
         [str(cli_bin), "version"],
@@ -433,25 +435,26 @@ def sign_macos_bundle(
         return
 
     python_dir = app_path / "Contents" / "Resources" / "python"
+    python_bin_dir = python_dir / "bin"
     if python_dir.is_dir():
         for dirpath, _dirnames, filenames in os.walk(python_dir, followlinks=False):
+            current_dir = Path(dirpath)
             for fname in filenames:
-                candidate = Path(dirpath) / fname
+                candidate = current_dir / fname
                 if _is_macho_file(candidate):
+                    is_python_exe = (
+                        current_dir == python_bin_dir and fname.startswith("python")
+                    )
                     _codesign_target(
                         candidate,
                         identity,
-                        entitlements=entitlements,
+                        entitlements=entitlements if is_python_exe else None,
                         hardened_runtime=True,
                     )
 
     swift_bin = app_path / "Contents" / "MacOS" / "BlackwallApp"
-    _codesign_target(
-        swift_bin, identity, entitlements=entitlements, hardened_runtime=True
-    )
-    _codesign_target(
-        app_path, identity, entitlements=entitlements, hardened_runtime=True
-    )
+    _codesign_target(swift_bin, identity, entitlements=None, hardened_runtime=True)
+    _codesign_target(app_path, identity, entitlements=None, hardened_runtime=True)
 
 
 def create_dmg(
@@ -524,10 +527,11 @@ def main(argv: list[str] | None = None) -> int:
     app_path = args.output_dir / "Blackwall.app"
     assemble_app_bundle(args.swift_binary, args.python_runtime, app_path, version)
     verify_dependency_closure(app_path)
-    sign_macos_bundle(app_path, identity=args.sign_identity, entitlements=args.entitlements)
 
     if not args.skip_smoke_test:
         run_packaged_jev_smoke_test(app_path)
+
+    sign_macos_bundle(app_path, identity=args.sign_identity, entitlements=args.entitlements)
 
     dmg_path, sha_path = create_dmg(
         app_path,

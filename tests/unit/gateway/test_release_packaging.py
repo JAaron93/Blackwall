@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import plistlib
+import re
 import stat
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -113,6 +115,7 @@ class TestArchAndBundleAssembly:
         assert cli_wrapper.is_file()
         assert stat.S_IMODE(cli_wrapper.stat().st_mode) & stat.S_IXUSR
         assert "python3" in cli_wrapper.read_text(encoding="utf-8")
+        assert "PYTHONDONTWRITEBYTECODE=1" in cli_wrapper.read_text(encoding="utf-8")
 
         verified = verify_dependency_closure(app_path)
         assert any("Info.plist" in item for item in verified)
@@ -125,7 +128,7 @@ class TestArchAndBundleAssembly:
 
         py_runtime = tmp_path / "python_dist"
         (py_runtime / "bin").mkdir(parents=True)
-        (py_runtime / "bin" / "python3").write_bytes(b"#!/bin/sh\nexit 0\n")
+        (py_runtime / "bin" / "python3").write_bytes(b"\xcf\xfa\xed\xfe\x00\x00\x00\x00")
         macholib = py_runtime / "lib" / "python3.14" / "ctypes" / "macholib"
         macholib.mkdir(parents=True)
         (macholib / "fetch_macholib.bat").write_text("@echo off\n", encoding="utf-8")
@@ -157,7 +160,7 @@ class TestArchAndBundleAssembly:
         swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
         py_runtime = tmp_path / "python_dist"
         (py_runtime / "bin").mkdir(parents=True)
-        (py_runtime / "bin" / "python3").write_bytes(b"#!/bin/sh\nexit 0\n")
+        (py_runtime / "bin" / "python3").write_bytes(b"\xcf\xfa\xed\xfe\x00\x00\x00\x00")
 
         app_path = tmp_path / "Blackwall.app"
         assemble_app_bundle(
@@ -235,3 +238,105 @@ class TestGitHubReleaseWorkflowContract:
         assert "release_notes.py" in steps_text
         assert "MACOS_SIGNING_CERT_P12" in raw
         assert "APPLE_NOTARY_KEY_P8" in raw
+
+    def test_workflow_pins_actions_to_full_shas_and_avoids_run_interpolation(
+        self,
+    ) -> None:
+        raw = WORKFLOW_PATH.read_text(encoding="utf-8")
+        workflow = yaml.safe_load(raw)
+        sha_ref = re.compile(r"^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+@[0-9a-f]{40}$")
+
+        for job in workflow["jobs"].values():
+            for step in job["steps"]:
+                if "uses" in step:
+                    assert sha_ref.match(step["uses"]), (
+                        f"Action must be pinned to 40-char commit SHA: {step['uses']}"
+                    )
+                if "run" in step:
+                    assert "${{" not in step["run"], (
+                        f"Do not interpolate GitHub expressions in run script: {step.get('name')}"
+                    )
+
+        # Checksum must be refreshed after stapler staple modifies DMG bytes
+        staple_idx = raw.index("xcrun stapler staple")
+        refresh_idx = raw.index("shasum -a 256", staple_idx)
+        assert refresh_idx > staple_idx
+
+    def test_entitlements_and_signing_order_preserve_hardened_runtime(
+        self, tmp_path: Path
+    ) -> None:
+        from scripts.packaging import package_macos
+
+        entitlements = plistlib.loads(
+            (REPO_ROOT / "scripts" / "packaging" / "entitlements.plist").read_bytes()
+        )
+        assert "com.apple.security.cs.disable-library-validation" not in entitlements
+
+        swift_bin = tmp_path / "BlackwallApp"
+        swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
+        py_runtime = tmp_path / "python_dist"
+        (py_runtime / "bin").mkdir(parents=True)
+        (py_runtime / "bin" / "python3").write_bytes(b"\xcf\xfa\xed\xfe\x00\x00\x00\x00")
+
+        app_path = tmp_path / "Blackwall.app"
+        package_macos.assemble_app_bundle(
+            swift_bin,
+            py_runtime,
+            app_path,
+            normalize_release_version("v3.0.0-rc.1"),
+        )
+
+        calls: list[tuple[str, object]] = []
+        ent_path = REPO_ROOT / "scripts" / "packaging" / "entitlements.plist"
+
+        def _fake_codesign(target: Path, identity: str, **kwargs: object) -> None:
+            calls.append((target.name, kwargs.get("entitlements")))
+
+        with patch.object(package_macos, "_codesign_target", side_effect=_fake_codesign):
+            package_macos.sign_macos_bundle(
+                app_path, identity="Developer ID Application: Test", entitlements=ent_path
+            )
+
+        by_name = dict(calls)
+        assert by_name["BlackwallApp"] is None
+        assert by_name["Blackwall.app"] is None
+        assert by_name["python3"] == ent_path
+
+        events: list[str] = []
+        out_dir = tmp_path / "out"
+        with (
+            patch.object(package_macos.sys, "platform", "darwin"),
+            patch.object(package_macos, "assemble_app_bundle", return_value=app_path),
+            patch.object(package_macos, "verify_dependency_closure", return_value=[]),
+            patch.object(
+                package_macos,
+                "run_packaged_jev_smoke_test",
+                side_effect=lambda _p: events.append("smoke"),
+            ),
+            patch.object(
+                package_macos,
+                "sign_macos_bundle",
+                side_effect=lambda *_a, **_kw: events.append("sign"),
+            ),
+            patch.object(
+                package_macos,
+                "create_dmg",
+                return_value=(out_dir / "Blackwall-Intel.dmg", out_dir / "Blackwall-Intel.dmg.sha256"),
+            ),
+        ):
+            rc = package_macos.main(
+                [
+                    "--arch",
+                    "x86_64",
+                    "--tag",
+                    "v3.0.0-rc.1",
+                    "--swift-binary",
+                    str(swift_bin),
+                    "--python-runtime",
+                    str(py_runtime),
+                    "--output-dir",
+                    str(out_dir),
+                ]
+            )
+            assert rc == 0
+        assert events == ["smoke", "sign"]

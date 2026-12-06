@@ -35,15 +35,30 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Determine and validate release tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            RAW_TAG="$INPUT_TAG"
+          else
+            RAW_TAG="$REF_NAME"
+          fi
+          VALIDATED_TAG="$(PYTHONPATH=. python3 -c 'import os; from scripts.packaging.package_macos import normalize_release_version; v = normalize_release_version(os.environ["RAW_TAG"]); print(v.raw_tag)' )"
+          echo "tag=$VALIDATED_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.rust_target }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
 
       - name: Install managed standalone Python 3.14
         run: |
@@ -51,15 +66,6 @@ jobs:
           PY_BIN="$(uv python find 3.14 --managed-python)"
           PY_HOME="$(cd "$(dirname "$PY_BIN")/.." && pwd)"
           echo "PY_HOME=$PY_HOME" >> "$GITHUB_ENV"
-
-      - name: Determine release tag
-        id: meta
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.release_tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Build Blackwall wheel (with native _core_rs)
         run: |
@@ -76,10 +82,12 @@ jobs:
           WHEEL_PATH="$(ls dist/wheels/blackwall-*.whl | head -n 1)"
           uv pip install --python build/python_runtime/bin/python3 --break-system-packages --no-cache --no-deps "$WHEEL_PATH"
 
-      - name: Build native SwiftUI menu bar app (${{ matrix.arch }})
+      - name: Build native SwiftUI menu bar app
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
-          /usr/bin/swift build -c release --package-path macos/BlackwallApp --arch "${{ matrix.arch }}"
-          BIN_PATH="$(/usr/bin/swift build -c release --package-path macos/BlackwallApp --arch "${{ matrix.arch }}" --show-bin-path)/BlackwallApp"
+          /usr/bin/swift build -c release --package-path macos/BlackwallApp --arch "$TARGET_ARCH"
+          BIN_PATH="$(/usr/bin/swift build -c release --package-path macos/BlackwallApp --arch "$TARGET_ARCH" --show-bin-path)/BlackwallApp"
           echo "SWIFT_BIN=$BIN_PATH" >> "$GITHUB_ENV"
 
       - name: Configure Developer ID signing keychain (if secrets configured)
@@ -118,20 +126,26 @@ jobs:
           echo "notarize=true" >> "$GITHUB_OUTPUT"
 
       - name: Package Blackwall.app, verify NFR-01 closure + Jev smoke test, and create DMG
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           python3 scripts/packaging/package_macos.py \
-            --arch "${{ matrix.arch }}" \
-            --tag "${{ steps.meta.outputs.tag }}" \
+            --arch "$TARGET_ARCH" \
+            --tag "$RELEASE_TAG" \
             --swift-binary "$SWIFT_BIN" \
             --python-runtime build/python_runtime \
             --output-dir dist \
-            --run-number "${{ github.run_number }}" \
-            --sign-identity "${{ steps.signing.outputs.identity }}" \
+            --run-number "$RUN_NUMBER" \
+            --sign-identity "$SIGN_IDENTITY" \
             --entitlements scripts/packaging/entitlements.plist
 
-      - name: Notarize and staple DMG (when Developer ID + Notary secrets configured)
+      - name: Notarize, staple, and refresh DMG checksum
         if: steps.signing.outputs.notarize == 'true'
         env:
+          ARTIFACT_NAME: ${{ matrix.artifact }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
@@ -144,7 +158,7 @@ jobs:
 
           NOTARY_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_KEY_ID}.p8"
           echo "$APPLE_NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
-          DMG_PATH="dist/${{ matrix.artifact }}"
+          DMG_PATH="dist/${ARTIFACT_NAME}"
 
           xcrun notarytool submit "$DMG_PATH" \
             --key "$NOTARY_KEY_PATH" \
@@ -153,6 +167,7 @@ jobs:
             --wait
           xcrun stapler staple "$DMG_PATH"
           spctl --assess --type open --context context:primary-signature -v "$DMG_PATH"
+          (cd dist && shasum -a 256 "$ARTIFACT_NAME" > "${ARTIFACT_NAME}.sha256" && shasum -a 256 -c "${ARTIFACT_NAME}.sha256")
 
       - name: Cleanup temporary keychain and signing secrets
         if: always()
@@ -163,7 +178,7 @@ jobs:
           fi
 
       - name: Upload DMG and checksum artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.artifact }}
           path: |
@@ -178,10 +193,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Download Intel and Apple Silicon DMGs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
@@ -190,26 +205,27 @@ jobs:
         id: release_meta
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+          REPO_SLUG: ${{ github.repository }}
         run: |
-          TAG="${{ github.ref_name }}"
           python3 scripts/packaging/release_notes.py \
             --changelog CHANGELOG.md \
-            --tag "$TAG" \
+            --tag "$TAG_NAME" \
             --output dist/RELEASE_NOTES.md
 
-          AUTO_NOTES="$(gh api "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="$TAG" --jq '.body' || true)"
+          AUTO_NOTES="$(gh api "repos/${REPO_SLUG}/releases/generate-notes" -f tag_name="$TAG_NAME" --jq '.body' || true)"
           if [ -n "$AUTO_NOTES" ]; then
             printf '\n---\n\n## Full Commit & PR Log\n\n%s\n' "$AUTO_NOTES" >> dist/RELEASE_NOTES.md
           fi
 
-          EVAL_JSON="$(python3 -c 'import json, sys; from scripts.packaging.package_macos import normalize_release_version; v = normalize_release_version(sys.argv[1]); print(json.dumps({"prerelease": v.is_prerelease, "title": v.release_title}))' "$TAG")"
+          EVAL_JSON="$(PYTHONPATH=. python3 -c 'import json, os; from scripts.packaging.package_macos import normalize_release_version; v = normalize_release_version(os.environ["TAG_NAME"]); print(json.dumps({"prerelease": v.is_prerelease, "title": v.release_title}))')"
           IS_PRE="$(python3 -c 'import json, sys; print(str(json.loads(sys.argv[1])["prerelease"]).lower())' "$EVAL_JSON")"
           TITLE="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["title"])' "$EVAL_JSON")"
           echo "prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
           echo "title=$TITLE" >> "$GITHUB_OUTPUT"
 
       - name: Attach release assets to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: ${{ steps.release_meta.outputs.title }}
           body_path: dist/RELEASE_NOTES.md
