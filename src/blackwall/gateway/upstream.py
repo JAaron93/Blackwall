@@ -24,6 +24,7 @@ from typing import Any
 import aiohttp
 import yaml
 
+from blackwall import __version__
 from blackwall.gateway.exceptions import (
     InvalidGatewayConfigError,
     UpstreamProcessError,
@@ -665,7 +666,7 @@ class UpstreamManager:
                 "result": {
                     "protocolVersion": "2025-03-26",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "blackwall-gateway", "version": "2.0.0"},
+                    "serverInfo": {"name": "blackwall-gateway", "version": __version__},
                 },
             }
 

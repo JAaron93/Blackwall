@@ -339,7 +339,7 @@ Build a lightweight native macOS Menu Bar application (`Blackwall.app`):
 4. Idle memory footprint remains < 25MB RAM and 0.0% CPU.
 5. All unit and UI tests pass.
 
-* [ ] **TASK-F04: Build GitHub Actions Release Packaging Pipeline (macOS .dmg for Apple Silicon & Intel)**
+* [x] **TASK-F04: Build GitHub Actions Release Packaging Pipeline (macOS .dmg for Apple Silicon & Intel)**
 
 **Dependencies:** TASK-F03
 
@@ -357,6 +357,8 @@ Create the GitHub Actions workflow (`.github/workflows/release_packages.yml`) to
 3. Release assets are attached automatically upon publishing a git tag.
 4. All build verification checks pass.
 5. Forward-compat (Tier-1 Jev, see `.kiro/specs/tier-1-jev-addition/`): the packaged dependency closure contains no non-Python runtime (NFR-01), and a packaged-environment smoke test imports the Jev triage backend (`BW_SEMANTIC_BACKEND=jev` import check, mocked evaluation) without error.
+
+**Implementation Note (2026-12-05):** Implemented in [`.github/workflows/release_packages.yml`](.github/workflows/release_packages.yml), [`scripts/packaging/package_macos.py`](scripts/packaging/package_macos.py), [`scripts/packaging/release_notes.py`](scripts/packaging/release_notes.py), and [`CHANGELOG.md`](CHANGELOG.md) at release candidate `v3.0.0-rc.1` (`3.0.0rc1` PEP 440 / `3.0.0-rc.1` Cargo SemVer). Per ADR 0009 (which removed `BW_SEMANTIC_BACKEND`), the packaged-runtime smoke test imports `JevTriageBackend` and `SyncResolver` directly and evaluates a mocked `httpx.MockTransport` call without reintroducing `BW_SEMANTIC_BACKEND`. Developer ID signing (`MACOS_SIGNING_CERT_P12`) and `xcrun notarytool` / `stapler` run when secrets are configured, falling back to ad-hoc signing otherwise. Verified locally on `x86_64` macOS by assembling `Blackwall.app`, mounting `Blackwall-Intel.dmg`, running `blackwall version`, and passing unit/property/BDD tests.
 
 * [ ] **TASK-F05: Implement Apple Silicon & Intel macOS Performance, Unified Memory & Resource Verification Tests**
 

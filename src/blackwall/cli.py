@@ -847,7 +847,9 @@ upstream_servers:
 @cli.command(name="version")
 def version_command() -> None:
     """Print the Blackwall version."""
-    console.print("Blackwall v2.0.0 (MCP Gateway)")
+    from blackwall import __version__
+
+    console.print(f"Blackwall v{__version__} (MCP Gateway)")
 
 
 @cli.command(name="init")
