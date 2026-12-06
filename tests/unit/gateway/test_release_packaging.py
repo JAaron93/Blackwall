@@ -262,6 +262,16 @@ class TestGitHubReleaseWorkflowContract:
         refresh_idx = raw.index("shasum -a 256", staple_idx)
         assert refresh_idx > staple_idx
 
+        # Least-privilege permissions: read at top-level/build, write only on release
+        assert workflow["permissions"] == {"contents": "read"}
+        assert workflow["jobs"]["release"]["permissions"] == {"contents": "write"}
+
+        # RAW_TAG must be exported for Python subprocess validation
+        assert "export RAW_TAG" in raw
+
+        # Tagged releases must fail closed if signing or notary secrets are missing
+        assert "Developer ID signing secrets are required for tagged releases" in raw
+
     def test_entitlements_and_signing_order_preserve_hardened_runtime(
         self, tmp_path: Path
     ) -> None:
