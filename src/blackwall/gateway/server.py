@@ -20,6 +20,7 @@ from typing import Any
 
 from aiohttp import web
 
+from blackwall import __version__
 from blackwall.gateway.exceptions import (
     DuplicateRequestIdError,
     GatewayAuthError,
@@ -55,7 +56,7 @@ class MCPGatewayServer:
 
     PROTOCOL_VERSION = "2025-03-26"
     SERVER_NAME = "blackwall-mcp-gateway"
-    SERVER_VERSION = "2.0.0"
+    SERVER_VERSION = __version__
 
     def __init__(
         self,

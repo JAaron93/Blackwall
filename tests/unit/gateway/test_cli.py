@@ -26,6 +26,7 @@ import aiohttp
 import pytest
 from click.testing import CliRunner
 
+from blackwall import __version__
 from blackwall.cli import cli, validate_gcp_credentials
 from blackwall.gateway.daemon import (
     is_process_alive,
@@ -43,7 +44,7 @@ class TestBlackwallCLI:
         runner = CliRunner()
         result = runner.invoke(cli, ["version"])
         assert result.exit_code == 0
-        assert "2.0.0" in result.output
+        assert __version__ in result.output
 
     def test_init_command(self, tmp_path: Path) -> None:
         """'blackwall init --dir <path>' scaffolds directory with policy.yaml, gateway.yaml, threat_signatures.db."""

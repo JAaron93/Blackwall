@@ -128,12 +128,17 @@ final class TrayModel: ObservableObject {
         let process = Process()
         // cliPrefix comes from blackwall.gateway.service.resolve_executable():
         // either ["blackwall"] or ["python", "-m", "blackwall.cli"].
-        if cliPrefix.isEmpty {
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["blackwall", "tray", "register", "--tool", tool]
-        } else {
+        let bundledCLI = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/MacOS/blackwall")
+        if !cliPrefix.isEmpty {
             process.executableURL = URL(fileURLWithPath: cliPrefix[0])
             process.arguments = Array(cliPrefix.dropFirst()) + ["tray", "register", "--tool", tool]
+        } else if FileManager.default.isExecutableFile(atPath: bundledCLI.path) {
+            process.executableURL = bundledCLI
+            process.arguments = ["tray", "register", "--tool", tool]
+        } else {
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.arguments = ["blackwall", "tray", "register", "--tool", tool]
         }
         do {
             try process.run()

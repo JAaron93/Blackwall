@@ -1,0 +1,221 @@
+name: Release macOS Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag/version label for dry-run packaging (e.g. v3.0.0-rc.1)"
+        required: true
+        default: "v3.0.0-rc.1"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    runs-on: ${{ matrix.runs_on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Intel (x86_64)
+            runs_on: macos-15-intel
+            arch: x86_64
+            rust_target: x86_64-apple-darwin
+            artifact: Blackwall-Intel.dmg
+          - label: macOS Apple Silicon (arm64)
+            runs_on: macos-15
+            arch: arm64
+            rust_target: aarch64-apple-darwin
+            artifact: Blackwall-AppleSilicon.dmg
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install managed standalone Python 3.14
+        run: |
+          uv python install 3.14 --managed-python
+          PY_BIN="$(uv python find 3.14 --managed-python)"
+          PY_HOME="$(cd "$(dirname "$PY_BIN")/.." && pwd)"
+          echo "PY_HOME=$PY_HOME" >> "$GITHUB_ENV"
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Blackwall wheel (with native _core_rs)
+        run: |
+          uv build --wheel --python "$PY_HOME/bin/python3" --out-dir dist/wheels
+
+      - name: Stage relocatable Python runtime with Blackwall
+        run: |
+          rm -rf build/python_runtime
+          mkdir -p build dist
+          rsync -avh --exclude '__pycache__' --exclude '*.pyc' "$PY_HOME/" build/python_runtime/
+          find build/python_runtime/lib -maxdepth 2 -name EXTERNALLY-MANAGED -delete
+          uv export --frozen --no-dev --no-emit-project --no-hashes --output-file dist/requirements.txt
+          uv pip install --python build/python_runtime/bin/python3 --break-system-packages --no-cache -r dist/requirements.txt
+          WHEEL_PATH="$(ls dist/wheels/blackwall-*.whl | head -n 1)"
+          uv pip install --python build/python_runtime/bin/python3 --break-system-packages --no-cache --no-deps "$WHEEL_PATH"
+
+      - name: Build native SwiftUI menu bar app (${{ matrix.arch }})
+        run: |
+          /usr/bin/swift build -c release --package-path macos/BlackwallApp --arch "${{ matrix.arch }}"
+          BIN_PATH="$(/usr/bin/swift build -c release --package-path macos/BlackwallApp --arch "${{ matrix.arch }}" --show-bin-path)/BlackwallApp"
+          echo "SWIFT_BIN=$BIN_PATH" >> "$GITHUB_ENV"
+
+      - name: Configure Developer ID signing keychain (if secrets configured)
+        id: signing
+        env:
+          MACOS_SIGNING_CERT_P12: ${{ secrets.MACOS_SIGNING_CERT_P12 }}
+          MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_SIGNING_CERT_P12" ]; then
+            echo "Using ad-hoc signing (Developer ID secrets not configured)."
+            echo "identity=-" >> "$GITHUB_OUTPUT"
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/blackwall-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/developer_id.p12"
+          echo "$MACOS_SIGNING_CERT_P12" | base64 --decode > "$CERT_PATH"
+
+          security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$MACOS_SIGNING_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+          SIGN_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          if [ -z "$SIGN_IDENTITY" ]; then
+            echo "ERROR: No Developer ID Application identity found in imported .p12" >&2
+            exit 1
+          fi
+
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          echo "identity=$SIGN_IDENTITY" >> "$GITHUB_OUTPUT"
+          echo "notarize=true" >> "$GITHUB_OUTPUT"
+
+      - name: Package Blackwall.app, verify NFR-01 closure + Jev smoke test, and create DMG
+        run: |
+          python3 scripts/packaging/package_macos.py \
+            --arch "${{ matrix.arch }}" \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --swift-binary "$SWIFT_BIN" \
+            --python-runtime build/python_runtime \
+            --output-dir dist \
+            --run-number "${{ github.run_number }}" \
+            --sign-identity "${{ steps.signing.outputs.identity }}" \
+            --entitlements scripts/packaging/entitlements.plist
+
+      - name: Notarize and staple DMG (when Developer ID + Notary secrets configured)
+        if: steps.signing.outputs.notarize == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+        run: |
+          if [ -z "$APPLE_NOTARY_KEY_P8" ] || [ -z "$APPLE_NOTARY_KEY_ID" ] || [ -z "$APPLE_NOTARY_ISSUER_ID" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "Developer ID signed, skipping notarization because Apple Notary API secrets are incomplete."
+            exit 0
+          fi
+
+          NOTARY_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_KEY_ID}.p8"
+          echo "$APPLE_NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
+          DMG_PATH="dist/${{ matrix.artifact }}"
+
+          xcrun notarytool submit "$DMG_PATH" \
+            --key "$NOTARY_KEY_PATH" \
+            --key-id "$APPLE_NOTARY_KEY_ID" \
+            --issuer "$APPLE_NOTARY_ISSUER_ID" \
+            --wait
+          xcrun stapler staple "$DMG_PATH"
+          spctl --assess --type open --context context:primary-signature -v "$DMG_PATH"
+
+      - name: Cleanup temporary keychain and signing secrets
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/developer_id.p12" "$RUNNER_TEMP"/AuthKey_*.p8
+          if [ -n "${KEYCHAIN_PATH:-}" ] && [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+
+      - name: Upload DMG and checksum artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.artifact }}.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Intel and Apple Silicon DMGs
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Compute release metadata and curated release notes
+        id: release_meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          python3 scripts/packaging/release_notes.py \
+            --changelog CHANGELOG.md \
+            --tag "$TAG" \
+            --output dist/RELEASE_NOTES.md
+
+          AUTO_NOTES="$(gh api "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="$TAG" --jq '.body' || true)"
+          if [ -n "$AUTO_NOTES" ]; then
+            printf '\n---\n\n## Full Commit & PR Log\n\n%s\n' "$AUTO_NOTES" >> dist/RELEASE_NOTES.md
+          fi
+
+          EVAL_JSON="$(python3 -c 'import json, sys; from scripts.packaging.package_macos import normalize_release_version; v = normalize_release_version(sys.argv[1]); print(json.dumps({"prerelease": v.is_prerelease, "title": v.release_title}))' "$TAG")"
+          IS_PRE="$(python3 -c 'import json, sys; print(str(json.loads(sys.argv[1])["prerelease"]).lower())' "$EVAL_JSON")"
+          TITLE="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["title"])' "$EVAL_JSON")"
+          echo "prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+
+      - name: Attach release assets to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ steps.release_meta.outputs.title }}
+          body_path: dist/RELEASE_NOTES.md
+          prerelease: ${{ steps.release_meta.outputs.prerelease }}
+          files: |
+            dist/Blackwall-Intel.dmg
+            dist/Blackwall-Intel.dmg.sha256
+            dist/Blackwall-AppleSilicon.dmg
+            dist/Blackwall-AppleSilicon.dmg.sha256

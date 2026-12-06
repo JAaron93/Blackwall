@@ -1,0 +1,237 @@
+"""Unit tests for TASK-F04 macOS release packaging and GitHub Actions workflow."""
+
+from __future__ import annotations
+
+import plistlib
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts.packaging.package_macos import (
+    ReleaseVersion,
+    assemble_app_bundle,
+    build_info_plist,
+    build_jev_smoke_script,
+    dmg_name_for_arch,
+    normalize_release_version,
+    verify_dependency_closure,
+)
+from scripts.packaging.release_notes import extract_release_notes
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "release_packages.yml"
+CHANGELOG_PATH = REPO_ROOT / "CHANGELOG.md"
+
+
+class TestReleaseVersionNormalization:
+    def test_rc_tag_normalizes_for_pep440_semver_and_macos_bundle(self) -> None:
+        info = normalize_release_version("v3.0.0-rc.1", run_number=42)
+        assert isinstance(info, ReleaseVersion)
+        assert info.raw_tag == "v3.0.0-rc.1"
+        assert info.pep440_version == "3.0.0rc1"
+        assert info.semver_version == "3.0.0-rc.1"
+        assert info.bundle_short_version == "3.0.0"
+        assert info.bundle_version == "3.0.0.42"
+        assert info.is_prerelease is True
+        assert "v3.0.0-rc.1" in info.release_title
+
+    def test_pep440_rc_version_normalizes_cleanly(self) -> None:
+        info = normalize_release_version("3.0.0rc1")
+        assert info.pep440_version == "3.0.0rc1"
+        assert info.semver_version == "3.0.0-rc.1"
+        assert info.bundle_short_version == "3.0.0"
+        assert info.is_prerelease is True
+
+    def test_stable_tag_normalizes_with_stable_title(self) -> None:
+        info = normalize_release_version("v3.0.0")
+        assert info.pep440_version == "3.0.0"
+        assert info.semver_version == "3.0.0"
+        assert info.bundle_short_version == "3.0.0"
+        assert info.bundle_version == "3.0.0"
+        assert info.is_prerelease is False
+        assert info.release_title == "Blackwall v3.0.0 (Stable)"
+
+    @pytest.mark.parametrize("bad", ["", "   ", "v3-stable", "3.1-stable", "latest"])
+    def test_invalid_tags_raise_value_error(self, bad: str) -> None:
+        with pytest.raises(ValueError):
+            normalize_release_version(bad)
+
+
+class TestArchAndBundleAssembly:
+    def test_arch_to_dmg_name_mapping(self) -> None:
+        assert dmg_name_for_arch("x86_64") == "Blackwall-Intel.dmg"
+        assert dmg_name_for_arch("arm64") == "Blackwall-AppleSilicon.dmg"
+
+    @pytest.mark.parametrize("bad_arch", ["win32", "windows", "x86", "amd64"])
+    def test_unsupported_or_windows_arch_rejected(self, bad_arch: str) -> None:
+        with pytest.raises(ValueError):
+            dmg_name_for_arch(bad_arch)
+
+    def test_info_plist_contains_required_macos_keys(self) -> None:
+        info = normalize_release_version("v3.0.0-rc.1", run_number=7)
+        plist_bytes = build_info_plist(info)
+        parsed = plistlib.loads(plist_bytes)
+        assert parsed["CFBundleIdentifier"] == "com.blackwall.app"
+        assert parsed["CFBundleExecutable"] == "BlackwallApp"
+        assert parsed["CFBundleShortVersionString"] == "3.0.0"
+        assert parsed["CFBundleVersion"] == "3.0.0.7"
+        assert parsed["LSUIElement"] is True
+        assert parsed["LSMinimumSystemVersion"] == "13.0"
+
+    def test_assemble_app_bundle_and_verify_clean_closure(self, tmp_path: Path) -> None:
+        swift_bin = tmp_path / "BlackwallApp"
+        swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
+
+        py_runtime = tmp_path / "python_dist"
+        (py_runtime / "bin").mkdir(parents=True)
+        (py_runtime / "lib" / "python3.14" / "site-packages" / "blackwall").mkdir(
+            parents=True
+        )
+        (py_runtime / "bin" / "python3").write_bytes(b"#!/bin/sh\nexit 0\n")
+        (py_runtime / "bin" / "python3").chmod(0o755)
+        (
+            py_runtime
+            / "lib"
+            / "python3.14"
+            / "site-packages"
+            / "blackwall"
+            / "__init__.py"
+        ).write_text('__version__ = "3.0.0rc1"\n', encoding="utf-8")
+
+        app_path = tmp_path / "dist" / "Blackwall.app"
+        version = normalize_release_version("v3.0.0-rc.1")
+        built = assemble_app_bundle(swift_bin, py_runtime, app_path, version)
+
+        assert built == app_path
+        assert (app_path / "Contents" / "Info.plist").is_file()
+        assert (app_path / "Contents" / "MacOS" / "BlackwallApp").is_file()
+        cli_wrapper = app_path / "Contents" / "MacOS" / "blackwall"
+        assert cli_wrapper.is_file()
+        assert stat.S_IMODE(cli_wrapper.stat().st_mode) & stat.S_IXUSR
+        assert "python3" in cli_wrapper.read_text(encoding="utf-8")
+
+        verified = verify_dependency_closure(app_path)
+        assert any("Info.plist" in item for item in verified)
+
+    def test_assemble_prunes_cpython_windows_stubs_automatically(
+        self, tmp_path: Path
+    ) -> None:
+        swift_bin = tmp_path / "BlackwallApp"
+        swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
+
+        py_runtime = tmp_path / "python_dist"
+        (py_runtime / "bin").mkdir(parents=True)
+        (py_runtime / "bin" / "python3").write_bytes(b"#!/bin/sh\nexit 0\n")
+        macholib = py_runtime / "lib" / "python3.14" / "ctypes" / "macholib"
+        macholib.mkdir(parents=True)
+        (macholib / "fetch_macholib.bat").write_text("@echo off\n", encoding="utf-8")
+        distlib = py_runtime / "lib" / "python3.14" / "site-packages" / "pip" / "_vendor" / "distlib"
+        distlib.mkdir(parents=True)
+        (distlib / "w64.exe").write_bytes(b"MZ")
+
+        app_path = tmp_path / "Blackwall.app"
+        assemble_app_bundle(
+            swift_bin, py_runtime, app_path, normalize_release_version("v3.0.0-rc.1")
+        )
+        verified = verify_dependency_closure(app_path)
+        assert not any(item.endswith((".bat", ".exe")) for item in verified)
+
+    @pytest.mark.parametrize(
+        "forbidden_relpath",
+        [
+            "Contents/Resources/node",
+            "Contents/Resources/python/lib/node_modules/pkg/index.js",
+            "Contents/Resources/python/bin/npm",
+            "Contents/Resources/Blackwall.exe",
+            "Contents/Resources/installer.msi",
+        ],
+    )
+    def test_verify_dependency_closure_rejects_non_python_and_windows_artifacts(
+        self, tmp_path: Path, forbidden_relpath: str
+    ) -> None:
+        swift_bin = tmp_path / "BlackwallApp"
+        swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
+        py_runtime = tmp_path / "python_dist"
+        (py_runtime / "bin").mkdir(parents=True)
+        (py_runtime / "bin" / "python3").write_bytes(b"#!/bin/sh\nexit 0\n")
+
+        app_path = tmp_path / "Blackwall.app"
+        assemble_app_bundle(
+            swift_bin, py_runtime, app_path, normalize_release_version("v3.0.0-rc.1")
+        )
+        bad_file = app_path / forbidden_relpath
+        bad_file.parent.mkdir(parents=True, exist_ok=True)
+        bad_file.write_text("forbidden", encoding="utf-8")
+
+        with pytest.raises(RuntimeError):
+            verify_dependency_closure(app_path)
+
+
+class TestJevSmokeScriptAndReleaseNotes:
+    def test_jev_smoke_script_avoids_removed_env_var_and_runs_in_process(
+        self,
+    ) -> None:
+        script = build_jev_smoke_script()
+        assert "BW_SEMANTIC_BACKEND" not in script
+        assert "JevTriageBackend" in script
+        assert "SyncResolver" in script
+        assert "MockTransport" in script
+
+        # Execute the generated smoke script in a clean subprocess
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr or proc.stdout
+        assert "PACKAGED_JEV_SMOKE_OK" in proc.stdout
+
+    def test_extract_release_notes_matches_rc_and_stable_sections(self) -> None:
+        assert CHANGELOG_PATH.is_file()
+        text = CHANGELOG_PATH.read_text(encoding="utf-8")
+        notes = extract_release_notes(text, "v3.0.0-rc.1")
+        assert "MCP Gateway" in notes
+        assert "Jev" in notes
+        assert "Breaking Changes" in notes
+
+
+class TestGitHubReleaseWorkflowContract:
+    def test_workflow_targets_macos_intel_and_arm64_without_windows(self) -> None:
+        assert WORKFLOW_PATH.is_file()
+        raw = WORKFLOW_PATH.read_text(encoding="utf-8")
+        workflow = yaml.safe_load(raw)
+
+        # PyYAML parses unquoted 'on:' as boolean True
+        triggers = workflow.get("on") or workflow.get(True)
+        assert isinstance(triggers, dict)
+        assert "push" in triggers
+        assert "v*" in triggers["push"]["tags"]
+        assert "workflow_dispatch" in triggers
+
+        jobs = workflow["jobs"]
+        build_job = jobs["build"]
+        matrix_entries = build_job["strategy"]["matrix"]["include"]
+        runners = {entry["runs_on"] for entry in matrix_entries}
+        artifacts = {entry["artifact"] for entry in matrix_entries}
+
+        assert runners == {"macos-15-intel", "macos-15"}
+        assert artifacts == {"Blackwall-Intel.dmg", "Blackwall-AppleSilicon.dmg"}
+
+        lowered = raw.lower()
+        assert "windows-latest" not in lowered
+        assert ".exe" not in lowered
+        assert ".msi" not in lowered
+
+        release_job = jobs["release"]
+        assert "needs" in release_job
+        assert "build" in release_job["needs"]
+        steps_text = "\n".join(str(step) for step in release_job["steps"])
+        assert "prerelease" in steps_text
+        assert "release_notes.py" in steps_text
+        assert "MACOS_SIGNING_CERT_P12" in raw
+        assert "APPLE_NOTARY_KEY_P8" in raw
