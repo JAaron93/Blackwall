@@ -170,5 +170,8 @@ strict = true
 # Bump with the dependency-refresh cadence; a stale date over-excludes
 # (fail-closed) — it never admits packages published after the cutoff.
 prerelease = "allow"
-exclude-newer = "2026-11-16T00:00:00Z"
+# Refreshed to admit filelock 4.3.0 (2026-11-22), the first release that
+# patches all 30 open Dependabot advisories. Kept scalar so the fleet-parse
+# regression probe still executes this table under pre-cooldown uv releases.
+exclude-newer = "2026-11-23T00:00:00Z"
 
