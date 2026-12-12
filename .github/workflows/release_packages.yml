@@ -18,6 +18,8 @@ jobs:
   build:
     name: Build ${{ matrix.label }}
     runs-on: ${{ matrix.runs_on }}
+    outputs:
+      signing_mode: ${{ steps.signing.outputs.signing_mode }}
     strategy:
       fail-fast: false
       matrix:
@@ -78,8 +80,8 @@ jobs:
           mkdir -p build dist
           rsync -avh --exclude '__pycache__' --exclude '*.pyc' "$PY_HOME/" build/python_runtime/
           find build/python_runtime/lib -maxdepth 2 -name EXTERNALLY-MANAGED -delete
-          uv export --frozen --no-dev --no-emit-project --no-hashes --output-file dist/requirements.txt
-          uv pip install --python build/python_runtime/bin/python3 --break-system-packages --no-cache -r dist/requirements.txt
+          uv export --frozen --no-dev --no-emit-project --output-file dist/requirements.txt
+          uv pip install --python build/python_runtime/bin/python3 --break-system-packages --require-hashes --no-cache -r dist/requirements.txt
           WHEEL_PATH="$(ls dist/wheels/blackwall-*.whl | head -n 1)"
           uv pip install --python build/python_runtime/bin/python3 --break-system-packages --no-cache --no-deps "$WHEEL_PATH"
 
@@ -91,11 +93,9 @@ jobs:
           BIN_PATH="$(/usr/bin/swift build -c release --package-path macos/BlackwallApp --arch "$TARGET_ARCH" --show-bin-path)/BlackwallApp"
           echo "SWIFT_BIN=$BIN_PATH" >> "$GITHUB_ENV"
 
-      - name: Configure Developer ID signing keychain
+      - name: Configure macOS signing identity
         id: signing
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          GITHUB_REF_PATH: ${{ github.ref }}
           MACOS_SIGNING_CERT_P12: ${{ secrets.MACOS_SIGNING_CERT_P12 }}
           MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
           MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
@@ -105,19 +105,10 @@ jobs:
           APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
         run: |
           if [ -z "$MACOS_SIGNING_CERT_P12" ]; then
-            case "$GITHUB_REF_PATH" in
-              refs/tags/v*)
-                echo "ERROR: Developer ID signing secrets are required for tagged releases." >&2
-                exit 1
-                ;;
-            esac
-            if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
-              echo "ERROR: Developer ID signing secrets are required for tagged releases." >&2
-              exit 1
-            fi
-            echo "workflow_dispatch dry-run without secrets: using ad-hoc signing."
+            echo "Developer ID secrets not configured; using ad-hoc signing (-)."
             echo "identity=-" >> "$GITHUB_OUTPUT"
             echo "notarize=false" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=ad-hoc" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -150,6 +141,7 @@ jobs:
           echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
           echo "identity=$SIGN_IDENTITY" >> "$GITHUB_OUTPUT"
           echo "notarize=true" >> "$GITHUB_OUTPUT"
+          echo "signing_mode=developer-id-notarized" >> "$GITHUB_OUTPUT"
 
       - name: Package Blackwall.app, verify NFR-01 closure + Jev smoke test, and create DMG
         env:
@@ -230,10 +222,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.ref_name }}
           REPO_SLUG: ${{ github.repository }}
+          SIGNING_MODE: ${{ needs.build.outputs.signing_mode }}
         run: |
           python3 scripts/packaging/release_notes.py \
             --changelog CHANGELOG.md \
             --tag "$TAG_NAME" \
+            --signing-mode "${SIGNING_MODE:-ad-hoc}" \
             --output dist/RELEASE_NOTES.md
 
           AUTO_NOTES="$(gh api "repos/${REPO_SLUG}/releases/generate-notes" -f tag_name="$TAG_NAME" --jq '.body' || true)"

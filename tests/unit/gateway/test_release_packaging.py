@@ -197,10 +197,12 @@ class TestJevSmokeScriptAndReleaseNotes:
     def test_extract_release_notes_matches_rc_and_stable_sections(self) -> None:
         assert CHANGELOG_PATH.is_file()
         text = CHANGELOG_PATH.read_text(encoding="utf-8")
-        notes = extract_release_notes(text, "v3.0.0-rc.1")
+        notes = extract_release_notes(text, "v3.0.0-rc.1", signing_mode="ad-hoc")
         assert "MCP Gateway" in notes
         assert "Jev" in notes
         assert "Breaking Changes" in notes
+        assert "Open Anyway" in notes
+        assert "shasum -a 256" in notes
 
 
 class TestGitHubReleaseWorkflowContract:
@@ -269,10 +271,14 @@ class TestGitHubReleaseWorkflowContract:
         # RAW_TAG must be exported for Python subprocess validation
         assert "export RAW_TAG" in raw
 
-        # Tagged releases must fail closed if signing or notary secrets are missing,
-        # and manual workflow_dispatch runs must never publish a GitHub Release.
-        assert "Developer ID signing secrets are required for tagged releases" in raw
-        assert 'GITHUB_REF_PATH: ${{ github.ref }}' in raw
+        # Tagged releases default to free ad-hoc signing when Developer ID secrets
+        # are unset, fail closed on partial Developer ID config, disclose signing mode
+        # in release notes, and only publish on push tag events.
+        assert "signing_mode=ad-hoc" in raw
+        assert "--signing-mode" in raw
+        assert "--require-hashes" in raw
+        assert "--no-hashes" not in raw
+        assert "Developer ID signing secrets are required for tagged releases" not in raw
         assert (
             workflow["jobs"]["release"]["if"]
             == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
@@ -287,6 +293,10 @@ class TestGitHubReleaseWorkflowContract:
             (REPO_ROOT / "scripts" / "packaging" / "entitlements.plist").read_bytes()
         )
         assert "com.apple.security.cs.disable-library-validation" not in entitlements
+        assert (
+            "com.apple.security.cs.allow-unsigned-executable-memory"
+            not in entitlements
+        )
 
         swift_bin = tmp_path / "BlackwallApp"
         swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
