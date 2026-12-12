@@ -164,7 +164,13 @@ blackwall tray status                       # publish the current tray snapshot
 blackwall tray register --tool cursor       # also: claude-desktop, warp, antigravity
 ```
 
-Registration writes the local MCP endpoint into the selected tool's config without dropping existing keys. `.app`/`.dmg` packaging is handled by the release pipeline (TASK-F04).
+Registration writes the local MCP endpoint into the selected tool's config without dropping existing keys.
+
+#### macOS `.dmg` releases
+
+Release tags (`v*`, such as `v3.0.0-rc.1` for pre-releases and `v3.0.0` for stable) trigger [`.github/workflows/release_packages.yml`](.github/workflows/release_packages.yml), producing standalone drag-and-drop installers for both macOS architectures (`Blackwall-AppleSilicon.dmg` for `arm64` and `Blackwall-Intel.dmg` for `x86_64`) with curated release notes from [`CHANGELOG.md`](CHANGELOG.md). Each `.dmg` bundles `Blackwall.app` alongside a self-contained Python runtime (`Contents/MacOS/blackwall`) with zero Node.js dependencies; Windows artifacts remain excluded.
+
+By default, `.dmg` releases are ad-hoc signed (`codesign -s -`) with published `.sha256` checksums so no paid Apple Developer Program enrollment is required. After verifying `shasum -a 256 -c Blackwall-*.dmg.sha256` and dragging `Blackwall.app` to `/Applications`, allow the app once in **System Settings → Privacy & Security → Open Anyway** on first launch. (If Developer ID and Apple Notary secrets are configured on GitHub, CI signs and notarizes automatically.)
 
 ---
 

@@ -326,3 +326,6 @@ test_blackwall.db-wal
 
 # Repo-local skill sync artifacts (canonical skills live in the user dir)
 .agents/skills/
+
+# Swift Package Manager build artifacts for macos/BlackwallApp
+macos/BlackwallApp/.build/
