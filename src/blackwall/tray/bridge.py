@@ -10,7 +10,6 @@ import time
 import uuid
 from collections import deque
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -21,6 +20,7 @@ from blackwall.tray.notifications import (
     build_notification,
     sanitize_label,
 )
+from blackwall.validators import format_iso_datetime
 
 MAX_EVENTS = 50
 NOTIFY_WINDOW_SECONDS = 60.0
@@ -142,7 +142,7 @@ class TrayBridge:
                     service_running=True,
                     signature_count=current.signature_count if current else 0,
                     recent_incidents=recent,
-                    updated_at=datetime.now(timezone.utc).isoformat(),
+                    updated_at=format_iso_datetime(),
                     executable_path=current.executable_path if current else "",
                     cli_prefix=current.cli_prefix if current else (),
                 )
@@ -153,7 +153,7 @@ class TrayBridge:
 
             event = {
                 "id": str(uuid.uuid4()),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": format_iso_datetime(),
                 "state": state.value,
                 "title": payload.title,
                 "body": payload.body,
