@@ -374,18 +374,3 @@ class EvictionManager:
                     result.duration_ms,
                 ),
             )
-
-    async def get_total_eviction_count_from_db(self) -> int:
-        """
-        Return the cumulative eviction count persisted in the database.
-        Useful after a restart when in-memory counters have been reset.
-        """
-        try:
-            async with self.pool.connection() as conn:
-                cursor = await conn.execute(
-                    "SELECT COALESCE(SUM(total_evicted), 0) FROM graph_eviction_stats"
-                )
-                row = await cursor.fetchone()
-                return int(row[0]) if row else 0
-        except Exception:
-            return 0

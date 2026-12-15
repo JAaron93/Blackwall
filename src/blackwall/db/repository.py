@@ -1640,14 +1640,6 @@ class SQLiteThreatRepository:
                 (task_id, status, int(time.time())),
             )
 
-    async def update_background_task_status(self, task_id: str, status: str) -> None:
-        await self.initialize()
-        async with self.pool.connection() as conn:
-            await conn.execute(
-                "UPDATE background_tasks SET status = ? WHERE task_id = ?",
-                (status, task_id),
-            )
-
     async def add_in_flight_task(self, task_id: str) -> None:
         """Adds a task ID to the in-flight list."""
         await self.initialize()
