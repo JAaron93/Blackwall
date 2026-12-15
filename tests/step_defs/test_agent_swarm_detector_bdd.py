@@ -1,14 +1,17 @@
 """BDD Step Definitions for Agent Swarm Detector (`tests/features/agent_swarm_detector.feature`)."""
 
-from datetime import UTC, datetime, timedelta
 import uuid
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
+from blackwall import _core_rs
 from blackwall.enterprise.advanced_threat_detection import (
+    AttackGraphStore,
     EventSource,
     NormalizedEvent,
-    AttackGraphStore,
     SwarmEvidence,
 )
 from blackwall.enterprise.advanced_threat_detection.swarm import AgentSwarmDetector
@@ -26,6 +29,8 @@ class SwarmBDDState:
         self.fingerprint = None
         self.swarms = None
         self.coordination_score = None
+        self.shared_patterns = None
+        self.native_calls = 0
 
 
 @pytest.fixture
@@ -258,3 +263,35 @@ def when_compute_coordination_score(swarm_state):
 @then("a coordination score of at least 0.75 is returned")
 def then_high_coordination_returned(swarm_state):
     assert swarm_state.coordination_score >= 0.75
+
+
+@when("shared infrastructure is extracted with the native domain scanner")
+def when_shared_infra_native(swarm_state):
+    nodes = run_async(
+        swarm_state.store.query_nodes(
+            agent_id=None, time_window=swarm_state.time_window, limit=100
+        )
+    )
+    events_by_agent = {}
+    for node in nodes:
+        events_by_agent.setdefault(node.event.agent_id, []).append(node.event)
+
+    native_extract = _core_rs.extract_iocs
+    with patch.object(
+        _core_rs, "extract_iocs", side_effect=lambda strings: native_extract(strings)
+    ) as native:
+        swarm_state.shared_patterns = (
+            swarm_state.detector._extract_shared_infrastructure(events_by_agent)
+        )
+        swarm_state.native_calls = native.call_count
+
+
+@then('shared_patterns contains "ip:192.168.1.50" and "domain:evil.c2.org"')
+def then_shared_patterns_native(swarm_state):
+    assert "ip:192.168.1.50" in swarm_state.shared_patterns
+    assert "domain:evil.c2.org" in swarm_state.shared_patterns
+
+
+@then("domain extraction was delegated to the native scanner")
+def then_native_delegation(swarm_state):
+    assert swarm_state.native_calls == 2

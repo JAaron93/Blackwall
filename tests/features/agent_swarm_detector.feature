@@ -23,6 +23,12 @@ Feature: Agent Swarm Detector End-to-End Contract Validation
     When detect_swarms is executed
     Then SwarmEvidence.shared_patterns contains the shared IP and domain
 
+  Scenario: Native one-pass extraction identifies shared infrastructure
+    Given two agents sharing IP address "192.168.1.50" and domain "evil.c2.org"
+    When shared infrastructure is extracted with the native domain scanner
+    Then shared_patterns contains "ip:192.168.1.50" and "domain:evil.c2.org"
+    And domain extraction was delegated to the native scanner
+
   Scenario: SwarmEvidence with coordination_score >= 0.75 is classified as high-confidence
     Given a set of agents with highly aligned timestamps and identical actions
     When compute_coordination_score is executed
