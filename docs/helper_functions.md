@@ -144,4 +144,4 @@ These production call sites now delegate to the canonical helpers above instead 
 - UTC status/event timestamps in [`src/blackwall/tray/bridge.py`](../src/blackwall/tray/bridge.py) (`TrayBridge.publish_verdict`) and [`src/blackwall/cli.py`](../src/blackwall/cli.py) (`tray_status_command`) use `format_iso_datetime()` rather than direct `datetime.now(timezone.utc).isoformat()` calls.
 - Provider-name and `BW_THREAT_INTEL_PRIMARY` normalization in [`src/blackwall/threat_intel/orchestrator.py`](../src/blackwall/threat_intel/orchestrator.py) uses `normalize_text()` rather than inline `.strip().lower()`.
 
-The delegation contract is pinned by `tests/unit/test_helper_call_site_consolidation.py`.
+The delegation contract is pinned at all three test layers: unit tests (`tests/unit/test_helper_call_site_consolidation.py`), property invariants (`tests/property/test_helper_consolidation_properties.py`), and executable BDD scenarios (`tests/features/helper_call_site_consolidation.feature` with steps in `tests/step_defs/test_helper_call_site_consolidation_bdd.py`).
