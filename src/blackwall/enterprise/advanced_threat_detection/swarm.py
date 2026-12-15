@@ -5,7 +5,7 @@ import ipaddress
 import logging
 import re
 import uuid
-from collections import deque
+from collections import Counter, deque
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -40,6 +40,20 @@ except (ImportError, AttributeError):
 logger = logging.getLogger("blackwall.enterprise.advanced_threat_detection.swarm")
 
 DOMAIN_REGEX = re.compile(r"\b[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b")
+
+
+def _extract_domains_native(strings: list[str]) -> set[str]:
+    """Extract domains in one native pass; fall back to the legacy regex per string."""
+    if _core_rs is not None and hasattr(_core_rs, "extract_iocs") and strings:
+        try:
+            raw = _core_rs.extract_iocs(strings)
+            return {str(domain) for domain in raw.get("domains", [])}
+        except Exception:  # noqa: BLE001, S110 - native failure uses the legacy path
+            pass
+    found: set[str] = set()
+    for value in strings:
+        found.update(DOMAIN_REGEX.findall(value))
+    return found
 
 
 def _extract_ip_from_host_port(host_port: str) -> str | None:
@@ -580,47 +594,39 @@ class AgentSwarmDetector:
 
         for aid, events in events_by_agent.items():
             agent_ips[aid] = set()
-            agent_domains[aid] = set()
             agent_resources[aid] = set()
+            strings: list[str] = []
 
             for e in events:
-                for ip in _extract_all_ips(e.target):
-                    agent_ips[aid].add(ip)
-                for dom in DOMAIN_REGEX.findall(e.target):
-                    agent_domains[aid].add(dom)
+                agent_ips[aid].update(_extract_all_ips(e.target))
+                strings.append(e.target)
 
                 if isinstance(e.metadata, dict):
                     for k, v in e.metadata.items():
                         v_str = str(v)
-                        for ip in _extract_all_ips(v_str):
-                            agent_ips[aid].add(ip)
-                        for dom in DOMAIN_REGEX.findall(v_str):
-                            agent_domains[aid].add(dom)
+                        agent_ips[aid].update(_extract_all_ips(v_str))
+                        strings.append(v_str)
                         if k in ("resource", "url", "endpoint", "path"):
                             agent_resources[aid].add(v_str)
 
+            agent_domains[aid] = _extract_domains_native(strings)
+
+        # Count per-agent membership once per pattern: O(total unique patterns)
+        # instead of O(unique patterns * agents) set-membership scans.
+        ip_counts: Counter[str] = Counter()
+        domain_counts: Counter[str] = Counter()
+        resource_counts: Counter[str] = Counter()
+        for aid in events_by_agent:
+            ip_counts.update(agent_ips[aid])
+            domain_counts.update(agent_domains[aid])
+            resource_counts.update(agent_resources[aid])
+
         shared_patterns: list[str] = []
-
-        all_ips = set.union(*agent_ips.values()) if agent_ips else set()
-        for ip in all_ips:
-            sharing_agents = [aid for aid, ips in agent_ips.items() if ip in ips]
-            if len(sharing_agents) >= 2:
-                shared_patterns.append(f"ip:{ip}")
-
-        all_domains = set.union(*agent_domains.values()) if agent_domains else set()
-        for dom in all_domains:
-            sharing_agents = [aid for aid, doms in agent_domains.items() if dom in doms]
-            if len(sharing_agents) >= 2:
-                shared_patterns.append(f"domain:{dom}")
-
-        all_resources = (
-            set.union(*agent_resources.values()) if agent_resources else set()
+        shared_patterns.extend(f"ip:{ip}" for ip, n in ip_counts.items() if n >= 2)
+        shared_patterns.extend(
+            f"domain:{domain}" for domain, n in domain_counts.items() if n >= 2
         )
-        for res in all_resources:
-            sharing_agents = [
-                aid for aid, res_set in agent_resources.items() if res in res_set
-            ]
-            if len(sharing_agents) >= 2:
-                shared_patterns.append(f"resource:{res}")
-
+        shared_patterns.extend(
+            f"resource:{resource}" for resource, n in resource_counts.items() if n >= 2
+        )
         return sorted(set(shared_patterns))

@@ -145,3 +145,11 @@ These production call sites now delegate to the canonical helpers above instead 
 - Provider-name and `BW_THREAT_INTEL_PRIMARY` normalization in [`src/blackwall/threat_intel/orchestrator.py`](../src/blackwall/threat_intel/orchestrator.py) uses `normalize_text()` rather than inline `.strip().lower()`.
 
 The delegation contract is pinned at all three test layers: unit tests (`tests/unit/test_helper_call_site_consolidation.py`), property invariants (`tests/property/test_helper_consolidation_properties.py`), and executable BDD scenarios (`tests/features/helper_call_site_consolidation.feature` with steps in `tests/step_defs/test_helper_call_site_consolidation_bdd.py`).
+
+---
+
+## 11. Native One-Pass Domain Extraction (Swarm Shared Infrastructure)
+
+`AgentSwarmDetector._extract_shared_infrastructure` in [`src/blackwall/enterprise/advanced_threat_detection/swarm.py`](../src/blackwall/enterprise/advanced_threat_detection/swarm.py) batches each agent's target/metadata strings into a single `_core_rs.extract_iocs()` call for domain extraction (with a pure-Python `DOMAIN_REGEX` fallback), rather than running the Python regex once per event and metadata value. Host-aware IP extraction deliberately stays in Python so URL-path-embedded IPs are still excluded. Shared-pattern detection uses `Counter` per-agent membership — O(unique patterns) instead of O(unique patterns × agents).
+
+Covered at the unit, property, and BDD layers by `test_swarm_shared_infra_native.py`, `test_swarm_shared_infra_properties.py`, and the native-extraction scenario in `agent_swarm_detector.feature`. The native Rust footprint is unchanged.
