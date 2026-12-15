@@ -21,6 +21,7 @@ from blackwall.threat_intel.models import (
     ThreatIntelResponse,
 )
 from blackwall.threat_intel.otx import AlienVaultOTXProvider
+from blackwall.validators import normalize_text
 
 logger = logging.getLogger("blackwall.threat_intel.orchestrator")
 
@@ -63,7 +64,7 @@ class ThreatIntelOrchestrator:
                 if wrap_circuit_breaker
                 else primary_provider
             )
-        elif os.environ.get("BW_THREAT_INTEL_PRIMARY", "").strip().lower() in (
+        elif normalize_text(os.environ.get("BW_THREAT_INTEL_PRIMARY", "")) in (
             "harpoon",
             "harpoon-otx",
         ):
@@ -128,7 +129,7 @@ class ThreatIntelOrchestrator:
 
     def get_provider(self, name: str) -> Optional[ThreatIntelProvider]:
         """Look up provider by name (case-insensitive)."""
-        target = name.strip().lower()
+        target = normalize_text(name)
         for p in self.get_providers():
             p_name = p.name.lower()
             if p_name == target:

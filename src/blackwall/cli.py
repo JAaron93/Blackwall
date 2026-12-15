@@ -20,7 +20,6 @@ import re
 import shutil
 import signal
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -63,6 +62,7 @@ from blackwall.tray import (
     find_target,
     register_tool,
 )
+from blackwall.validators import format_iso_datetime
 
 logger = logging.getLogger("blackwall.cli")
 console = Console()
@@ -1612,7 +1612,7 @@ def tray_status_command(db: Optional[str]) -> None:
         service_running=running,
         signature_count=signature_count,
         recent_incidents=(),
-        updated_at=datetime.now(timezone.utc).isoformat(),
+        updated_at=format_iso_datetime(),
         executable_path=shutil.which("blackwall") or sys.executable,
         cli_prefix=tuple(resolve_executable()),
     )
