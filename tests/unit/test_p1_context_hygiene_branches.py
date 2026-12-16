@@ -54,11 +54,14 @@ class _FakeQueue:
         get_raises: BaseException | None = None,
         empty_results: list[bool] | None = None,
         get_nowait_raises: BaseException | None = None,
+        nowait_results: list[Any] | None = None,
     ) -> None:
         self.get_results = list(get_results or [])
         self.get_raises = get_raises
         self.empty_results = list(empty_results or [])
         self.get_nowait_raises = get_nowait_raises
+        self.nowait_results = list(nowait_results or [])
+        self.nowait_calls = 0
         self.put_calls: list[Any] = []
 
     def put(self, item: Any) -> None:
@@ -72,6 +75,9 @@ class _FakeQueue:
         return "READY"
 
     def get_nowait(self) -> Any:
+        self.nowait_calls += 1
+        if self.nowait_results:
+            return self.nowait_results.pop(0)
         if self.get_nowait_raises is not None:
             raise self.get_nowait_raises
         return "READY"
@@ -266,6 +272,30 @@ def test_worker_apply_drains_stale_results(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert text == "scrubbed"
     assert redactions == []
+    assert task.put_calls == [("x", "[[X]]", "X", "raw")]
+    worker.close()
+
+
+def test_worker_apply_removes_queued_stale_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = _FakeQueue()
+    result = _FakeQueue(
+        get_results=["READY", ("OK", "fresh", [])],
+        empty_results=[False, False],
+        nowait_results=["STALE"],
+        get_nowait_raises=queue.Empty(),
+    )
+    process = _FakeProcess()
+    _install_fake_mp(monkeypatch, [task, result], [process])
+
+    worker = crh.KillableRegexWorker()
+    text, redactions = worker.apply("x", "[[X]]", "X", "raw", 0.5)
+
+    assert text == "fresh"
+    assert redactions == []
+    assert result.nowait_results == []
+    assert result.nowait_calls == 2
     assert task.put_calls == [("x", "[[X]]", "X", "raw")]
     worker.close()
 

@@ -205,8 +205,11 @@ class TestResolverLifecycle:
             return None
 
         coro = _noop()
-        _resolver()._schedule_task(coro)
-        assert coro.cr_frame is None or coro.cr_running is False
+        try:
+            _resolver()._schedule_task(coro)
+            assert coro.cr_frame is None
+        finally:
+            coro.close()
 
     @pytest.mark.asyncio
     async def test_scheduled_task_is_flushed(self) -> None:

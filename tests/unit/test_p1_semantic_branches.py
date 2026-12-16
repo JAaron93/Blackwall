@@ -50,10 +50,26 @@ def test_extract_strings_flattens_containers(value: object, expected: list[str])
 
 def test_extract_iocs_uses_native_extractor() -> None:
     context = _context(ip="198.51.100.7", target="evil.c2.org")
-    iocs = extract_iocs(context)
-    assert set(iocs) == {"ips", "domains", "urls", "hashes"}
-    assert "198.51.100.7" in iocs["ips"]
-    assert "evil.c2.org" in iocs["domains"]
+    calls: list[list[str]] = []
+    native_result = {
+        "ips": ["native.only.example"],
+        "domains": ["native.example"],
+        "urls": [],
+        "hashes": [],
+    }
+
+    class _RecordingNative:
+        def extract_iocs(self, strings: list[str]) -> dict[str, list[str]]:
+            calls.append(list(strings))
+            return native_result
+
+    with patch.object(semantic, "_core_rs", _RecordingNative()):
+        iocs = extract_iocs(context)
+
+    assert len(calls) == 1
+    assert "198.51.100.7" in calls[0]
+    assert "evil.c2.org" in calls[0]
+    assert iocs == native_result
 
 
 @pytest.mark.parametrize("broken_native", [None, SimpleNamespace(extract_iocs=lambda _s: (_ for _ in ()).throw(RuntimeError("native down")))])
