@@ -207,6 +207,11 @@ async def test_start_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _fake_process()
     create = AsyncMock(return_value=fake)
     monkeypatch.setattr(upstream_module.asyncio, "create_subprocess_exec", create)
+    monkeypatch.setattr(
+        upstream_module,
+        "os",
+        _OsShim(getpgid=lambda pid: pid, killpg=lambda pgid, sig: None),
+    )
     server = StdioUpstreamServer("s", "echo hi")
 
     await server.start()
@@ -219,6 +224,11 @@ async def test_start_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_start_merges_custom_env(monkeypatch: pytest.MonkeyPatch) -> None:
     create = AsyncMock(return_value=_fake_process())
     monkeypatch.setattr(upstream_module.asyncio, "create_subprocess_exec", create)
+    monkeypatch.setattr(
+        upstream_module,
+        "os",
+        _OsShim(getpgid=lambda pid: pid, killpg=lambda pgid, sig: None),
+    )
     server = StdioUpstreamServer("s", "echo hi", env={"BW_TEST_FLAG": "yes"})
 
     await server.start()

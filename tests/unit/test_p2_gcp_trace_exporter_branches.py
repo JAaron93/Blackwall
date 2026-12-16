@@ -139,7 +139,7 @@ def test_span_finish_sets_status_and_timestamp(status):
         ({}, None, "blackwall-security-eval"),
     ],
 )
-def test_project_id_resolution(clean_trace_env, monkeypatch, env, explicit, expected):
+def test_project_id_resolution(otel, clean_trace_env, monkeypatch, env, explicit, expected):
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     exporter = GCPCloudTraceExporter(project_id=explicit)
@@ -163,7 +163,7 @@ def test_project_id_resolution(clean_trace_env, monkeypatch, env, explicit, expe
         ({}, None, True),
     ],
 )
-def test_export_to_cloud_resolution(clean_trace_env, monkeypatch, env, explicit, expected):
+def test_export_to_cloud_resolution(otel, clean_trace_env, monkeypatch, env, explicit, expected):
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     exporter = GCPCloudTraceExporter(export_to_cloud=explicit)

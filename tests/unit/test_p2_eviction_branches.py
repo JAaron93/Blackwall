@@ -234,19 +234,21 @@ async def test_stop_swallows_cancelled_error(monkeypatch: pytest.MonkeyPatch) ->
 
 
 async def test_loop_logs_and_retries_after_pass_error() -> None:
-    """An exception in one pass is logged and the loop continues to stop."""
+    """An exception in one pass is logged and the loop continues to a successful pass."""
     manager = EvictionManager(pool=_Pool(_Conn()), interval_seconds=0.01)
     calls = 0
 
-    async def _failing_pass() -> EvictionResult:
+    async def _flaky_pass() -> Any:
         nonlocal calls
         calls += 1
+        if calls == 1:
+            raise RuntimeError("boom")
         manager._stop_event.set()
-        raise RuntimeError("boom")
+        return object()
 
-    manager.run_eviction_pass = _failing_pass  # type: ignore[method-assign]
-    await manager._loop()
-    assert calls == 1
+    manager.run_eviction_pass = _flaky_pass  # type: ignore[method-assign]
+    await asyncio.wait_for(manager._loop(), timeout=1.0)
+    assert calls == 2
 
 
 # ---------------------------------------------------------------------------
@@ -385,7 +387,7 @@ async def test_start_creates_and_stops_background_loop(repo: Any) -> None:
     await manager.stop()
 
     assert manager._task.done()
-    assert manager._lifetime_ttl_evicted >= 0
+    assert manager._last_result is not None  # a timed pass actually completed
 
 
 @pytest.mark.parametrize("max_signatures", [0, -5])
