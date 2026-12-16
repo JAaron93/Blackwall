@@ -67,8 +67,7 @@ def test_extract_iocs_uses_native_extractor() -> None:
         iocs = extract_iocs(context)
 
     assert len(calls) == 1
-    assert "198.51.100.7" in calls[0]
-    assert "evil.c2.org" in calls[0]
+    assert calls[0] == ["198.51.100.7", "evil.c2.org", "run_command"]
     assert iocs == native_result
 
 
@@ -76,8 +75,8 @@ def test_extract_iocs_uses_native_extractor() -> None:
 def test_extract_iocs_falls_back_to_python(broken_native: object) -> None:
     with patch.object(semantic, "_core_rs", broken_native):
         iocs = extract_iocs(_context(ip="198.51.100.7", target="evil.c2.org"))
-    assert "198.51.100.7" in iocs["ips"]
-    assert "evil.c2.org" in iocs["domains"]
+    assert iocs["ips"] == ["198.51.100.7"]
+    assert iocs["domains"] == ["evil.c2.org"]
     assert set(iocs) == {"ips", "domains", "urls", "hashes"}
 
 
