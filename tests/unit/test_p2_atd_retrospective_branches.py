@@ -138,11 +138,11 @@ async def test_detect_retrospective_paths_delegates_with_float_gap() -> None:
     assert analyzer.reconstruct_causal_graph.call_args.kwargs["max_time_gap_seconds"] == 5.0
 
 
-def test_dfs_retrospective_enforces_depth_and_cycle_safety() -> None:
+def test_dfs_retrospective_enforces_depth_limit() -> None:
+    """The depth stop is independently observable on an acyclic chain."""
     analyzer = RetrospectiveAnalyzer()
-    a = SimpleNamespace(node_id=uuid.uuid4())
-    b = SimpleNamespace(node_id=uuid.uuid4())
-    adj = {a.node_id: [(b, 0.9)], b.node_id: [(a, 0.9)]}
+    a, b, c = (SimpleNamespace(node_id=uuid.uuid4()) for _ in range(3))
+    adj = {a.node_id: [(b, 0.9)], b.node_id: [(c, 0.9)]}
     results: list[list[Any]] = []
     analyzer._dfs_retrospective(
         current_path=[a],
@@ -154,6 +154,24 @@ def test_dfs_retrospective_enforces_depth_and_cycle_safety() -> None:
         max_depth=2,
     )
     assert results == [[a, b]]
+
+
+def test_dfs_retrospective_breaks_cycles_below_depth_limit() -> None:
+    """The visited-set guard is independently observable on a self-loop."""
+    analyzer = RetrospectiveAnalyzer()
+    a = SimpleNamespace(node_id=uuid.uuid4())
+    adj = {a.node_id: [(a, 0.9)]}
+    results: list[list[Any]] = []
+    analyzer._dfs_retrospective(
+        current_path=[a],
+        current_node=a,
+        adj=adj,
+        min_path_length=2,
+        visited_in_path={a.node_id},
+        results=results,
+        max_depth=15,
+    )
+    assert results == []
 
 
 @pytest.mark.parametrize(

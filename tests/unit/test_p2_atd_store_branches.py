@@ -285,19 +285,25 @@ async def test_query_paths_requires_min_length_and_builds_cached_paths() -> None
     assert await store.query_paths("a", WINDOW) == paths  # cache hit
 
 
-async def test_query_paths_timeout_uses_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_query_paths_timeout_uses_empty_cache_on_cache_miss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timeout on a cache miss must reach wait_for and fall back to an empty cache."""
     store = AttackGraphStore(in_memory=True)
     first = await store.insert_event(_event("a", "scan", "h1", 0))
     second = await store.insert_event(_event("a", "exec", "h2", 1))
     await store.link_events(first.node_id, second.node_id, "caused")
-    cached = await store.query_paths("a", WINDOW)
+
+    wait_for_calls: list[float] = []
 
     async def _timeout(awaitable: Any, timeout: float) -> Any:
+        wait_for_calls.append(timeout)
         awaitable.close()
         raise TimeoutError
 
     monkeypatch.setattr(store_module.asyncio, "wait_for", _timeout)
-    assert await store.query_paths("a", WINDOW, timeout_seconds=0.01) == cached
+    assert await store.query_paths("a", WINDOW, timeout_seconds=0.01) == []
+    assert wait_for_calls == [0.01]
 
 
 async def test_find_correlated_agents_pairs_only_matching_agents() -> None:
