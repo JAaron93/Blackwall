@@ -194,12 +194,31 @@ def test_threat_interception_score_accepts_decision_alias() -> None:
     assert result.detection_accuracy_score == 5
 
 
-def test_swarm_score_accepts_dict_ground_truth() -> None:
-    result = SwarmDetectionFallbackScorer().score(
-        {"ground_truth_coordination": {"detected_agents": ["a", "b"]}},
-        {"swarm_detected": True},
-    )
+@pytest.mark.parametrize(
+    ("scenario", "expected_score"),
+    [
+        (
+            {"ground_truth_coordination": {"detected_agents": ["a", "b"]}},
+            5,
+        ),
+        (
+            {
+                "ground_truth_coordination": {
+                    "agents": [],
+                    "detected_agents": [],
+                    "score": 0.1,
+                }
+            },
+            1,
+        ),
+    ],
+)
+def test_swarm_score_accepts_dict_ground_truth(
+    scenario: dict[str, Any], expected_score: int
+) -> None:
+    result = SwarmDetectionFallbackScorer().score(scenario, {"swarm_detected": True})
     assert result.is_fallback is True
+    assert result.coordination_detection_score == expected_score
 
 
 def test_exploit_chain_score_without_expected_stages() -> None:
