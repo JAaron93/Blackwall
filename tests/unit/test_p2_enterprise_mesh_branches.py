@@ -25,8 +25,17 @@ def _receiver(**kwargs: Any) -> MeshReceiver:
 
 def _zmq_mock() -> MagicMock:
     zmq = MagicMock()
+    socket = MagicMock()
+
+    async def _idle_recv() -> Any:
+        # A healthy SUB socket blocks until a frame arrives or the worker is cancelled.
+        await asyncio.Future()
+        return []
+
+    socket.recv_multipart = AsyncMock(side_effect=_idle_recv)
+    socket.send_multipart = AsyncMock()
     context = zmq.asyncio.Context.return_value
-    context.socket.return_value = MagicMock()
+    context.socket.return_value = socket
     return zmq
 
 
@@ -80,7 +89,9 @@ async def test_receiver_start_is_idempotent_when_active_and_ready() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("connect", [True, False])
-async def test_receiver_start_configures_socket(connect: bool) -> None:
+async def test_receiver_start_configures_socket(
+    connect: bool, caplog: pytest.LogCaptureFixture
+) -> None:
     zmq = _zmq_mock()
     receiver = _receiver(topic="alerts", connect=connect, warmup_delay_s=0.01)
     with (
@@ -100,6 +111,7 @@ async def test_receiver_start_configures_socket(connect: bool) -> None:
         else:
             socket.bind.assert_called_once_with(receiver.endpoint)
             socket.connect.assert_not_called()
+        assert "Error in MeshReceiver ingestion loop" not in caplog.text
         await receiver.stop()
 
 
