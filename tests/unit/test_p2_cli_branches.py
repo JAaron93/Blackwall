@@ -770,7 +770,9 @@ def test_status_wraps_asyncio_failure(tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def gateway_stubs() -> Any:
+def gateway_stubs(tmp_path: Path) -> Any:
+    home = tmp_path / "home"
+    home.mkdir()
     repo = MagicMock()
     repo.close = MagicMock(return_value=None)
     server = MagicMock()
@@ -778,6 +780,7 @@ def gateway_stubs() -> Any:
     server.stop = AsyncMock()
     server.handle_stdio_stream = AsyncMock()
     with (
+        patch("blackwall.cli.Path.home", return_value=home),
         patch("blackwall.cli.SQLiteThreatRepository", return_value=repo),
         patch("blackwall.cli.MCPGatewayServer", return_value=server) as server_cls,
         patch("google.genai.Client", return_value=MagicMock()),
@@ -880,7 +883,9 @@ async def test_run_gateway_stdio_stream_lifecycle(gateway_stubs: Any) -> None:
     gateway_stubs.server.stop.assert_awaited_once_with()
 
 
-async def test_run_gateway_tolerates_repo_without_close() -> None:
+async def test_run_gateway_tolerates_repo_without_close(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
     repo = SimpleNamespace()
     server = MagicMock()
     server.start_http = AsyncMock()
@@ -901,6 +906,7 @@ async def test_run_gateway_tolerates_repo_without_close() -> None:
             )
 
     with (
+        patch("blackwall.cli.Path.home", return_value=home),
         patch("blackwall.cli.SQLiteThreatRepository", return_value=repo),
         patch("blackwall.cli.MCPGatewayServer", return_value=server),
         patch("google.genai.Client", return_value=MagicMock()),
