@@ -117,12 +117,10 @@ def test_extract_iocs_python_fallback_all_ioc_types() -> None:
     with patch.object(semantic_module, "_core_rs", None):
         iocs = extract_iocs(context)
 
-    assert "999.1.2.3" not in iocs["ips"]  # invalid octet rejected (88->86)
-    assert "8.8.8.8" in iocs["ips"]
-    assert "http://evil.example.com/payload" in iocs["urls"]  # line 93
-    assert "a" * 64 in iocs["hashes"]  # line 97
-    assert "evil.example.com" in iocs["domains"]
-    assert "8.8.8.8.evil.com" not in iocs["domains"]  # IP_PATTERN.match (101->100)
+    assert iocs["ips"] == ["8.8.8.8"]  # invalid octet rejected from bad_ip
+    assert iocs["urls"] == ["http://evil.example.com/payload"]
+    assert iocs["hashes"] == ["a" * 64]
+    assert iocs["domains"] == ["evil.example.com"]  # IP_PATTERN.match rejects the tricky host
 
 
 def test_calculate_entropy_uses_native_extension() -> None:
