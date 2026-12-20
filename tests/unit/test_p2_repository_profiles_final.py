@@ -6,7 +6,9 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -17,12 +19,26 @@ from blackwall.models import AttackerProfile, SwarmContextSummary
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 
 
-class _FailingConnection:
+class _ErrorConnection:
+    """Yield a fake connection whose execute() fails inside the upsert try block."""
+
+    def __init__(self, conn: Any) -> None:
+        self.conn = conn
+
     async def __aenter__(self) -> Any:
-        raise RuntimeError("db unavailable")
+        return self.conn
 
     async def __aexit__(self, *_args: object) -> bool:
         return False
+
+
+def _failing_connection() -> tuple[Any, Any]:
+    conn = SimpleNamespace(
+        execute=AsyncMock(side_effect=RuntimeError("insert failed")),
+        commit=AsyncMock(),
+        rollback=AsyncMock(),
+    )
+    return conn, lambda: _ErrorConnection(conn)
 
 
 @pytest_asyncio.fixture
@@ -84,25 +100,29 @@ async def test_initialize_is_idempotent_and_creates_schema(repo: SQLiteThreatRep
 async def test_initialize_migrates_legacy_fts_table(tmp_path: Any) -> None:
     path = str(tmp_path / "legacy.db")
     repo = SQLiteThreatRepository(db_path=path)
-    await repo.initialize()
-    async with repo.pool.connection() as conn:
-        await conn.execute("DROP TRIGGER IF EXISTS signatures_ai")
-        await conn.execute("DROP TRIGGER IF EXISTS signatures_ad")
-        await conn.execute("DROP TRIGGER IF EXISTS signatures_au")
-        await conn.execute("DROP TABLE IF EXISTS signature_fts")
-        await conn.execute(
-            "CREATE VIRTUAL TABLE signature_fts USING fts5(signature_id UNINDEXED, payload_pattern, attacker_intent, content=signatures, content_rowid=rowid)"
-        )
-        await conn.commit()
-    await repo.close()
+    try:
+        await repo.initialize()
+        async with repo.pool.connection() as conn:
+            await conn.execute("DROP TRIGGER IF EXISTS signatures_ai")
+            await conn.execute("DROP TRIGGER IF EXISTS signatures_ad")
+            await conn.execute("DROP TRIGGER IF EXISTS signatures_au")
+            await conn.execute("DROP TABLE IF EXISTS signature_fts")
+            await conn.execute(
+                "CREATE VIRTUAL TABLE signature_fts USING fts5(signature_id UNINDEXED, payload_pattern, attacker_intent, content=signatures, content_rowid=rowid)"
+            )
+            await conn.commit()
+    finally:
+        await repo.close()
 
     migrated = SQLiteThreatRepository(db_path=path)
-    await migrated.initialize()
-    async with migrated.pool.connection() as conn:
-        cursor = await conn.execute("PRAGMA table_info(signature_fts)")
-        columns = [row[1] for row in await cursor.fetchall()]
-    assert "target_tool" in columns
-    await migrated.close()
+    try:
+        await migrated.initialize()
+        async with migrated.pool.connection() as conn:
+            cursor = await conn.execute("PRAGMA table_info(signature_fts)")
+            columns = [row[1] for row in await cursor.fetchall()]
+        assert "target_tool" in columns
+    finally:
+        await migrated.close()
 
 
 async def test_attacker_profile_roundtrip_and_merge(repo: SQLiteThreatRepository) -> None:
@@ -133,10 +153,15 @@ async def test_attacker_profile_missing_and_defaults(repo: SQLiteThreatRepositor
 
 async def test_attacker_profile_upsert_rollback_on_error(repo: SQLiteThreatRepository) -> None:
     original = repo.pool.connection
-    repo.pool.connection = _FailingConnection  # type: ignore[method-assign]
-    with pytest.raises(RuntimeError, match="db unavailable"):
-        await repo.upsert_attacker_profile(_profile())
-    repo.pool.connection = original  # type: ignore[method-assign]
+    conn, connection_factory = _failing_connection()
+    repo.pool.connection = connection_factory  # type: ignore[method-assign]
+    try:
+        with pytest.raises(RuntimeError, match="insert failed"):
+            await repo.upsert_attacker_profile(_profile())
+        conn.rollback.assert_awaited_once()
+    finally:
+        repo.pool.connection = original  # type: ignore[method-assign]
+    assert await repo.get_attacker_profile("fp-1") is None
 
 
 def test_row_to_swarm_context_maps_fields(repo: SQLiteThreatRepository) -> None:
@@ -176,10 +201,16 @@ async def test_swarm_context_missing(repo: SQLiteThreatRepository) -> None:
 
 async def test_swarm_context_upsert_rollback_on_error(repo: SQLiteThreatRepository) -> None:
     original = repo.pool.connection
-    repo.pool.connection = _FailingConnection  # type: ignore[method-assign]
-    with pytest.raises(RuntimeError, match="db unavailable"):
-        await repo.upsert_swarm_context(_context())
-    repo.pool.connection = original  # type: ignore[method-assign]
+    conn, connection_factory = _failing_connection()
+    context = _context()
+    repo.pool.connection = connection_factory  # type: ignore[method-assign]
+    try:
+        with pytest.raises(RuntimeError, match="insert failed"):
+            await repo.upsert_swarm_context(context)
+        conn.rollback.assert_awaited_once()
+    finally:
+        repo.pool.connection = original  # type: ignore[method-assign]
+    assert await repo.get_swarm_context(context.swarm_id) is None
 
 
 async def test_find_swarm_by_agent_membership(repo: SQLiteThreatRepository) -> None:
