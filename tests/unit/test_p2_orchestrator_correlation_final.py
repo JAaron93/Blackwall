@@ -107,7 +107,10 @@ async def test_throttling_degrades_default_time_window() -> None:
     with patch.object(orch_module, "_get_current_memory_mb", return_value=1.0):
         await orchestrator.correlate_agent_threats("agent-1")
     assert "time_window" in seen
-    assert seen["time_window"][0] > WINDOW[0]
+    start, end = seen["time_window"]
+    assert (end - start).total_seconds() == max(
+        1.0, orchestrator.config.temporal_window_seconds * 0.5
+    )
 
 
 def asyncio_sleep_zero() -> Any:
@@ -152,6 +155,8 @@ async def test_path_reaction_failures_are_isolated() -> None:
 
     with patch.object(orch_module, "_get_current_memory_mb", return_value=1.0):
         assert len(await orchestrator.correlate_agent_threats("agent-1", WINDOW)) == 1
+    reactions.execute_ebpf_socket_drop.assert_awaited_once()
+    reactions.broadcast_fleet_signature.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
