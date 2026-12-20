@@ -143,7 +143,9 @@ def dmg_name_for_arch(arch: str) -> str:
     return _ARCH_TO_DMG[normalized]
 
 
-def build_info_plist(version: ReleaseVersion) -> bytes:
+def build_info_plist(
+    version: ReleaseVersion, *, icon_name: str | None = None
+) -> bytes:
     """Generate the ``Blackwall.app/Contents/Info.plist`` XML payload."""
     payload: dict[str, object] = {
         "CFBundleDevelopmentRegion": "en",
@@ -159,6 +161,8 @@ def build_info_plist(version: ReleaseVersion) -> bytes:
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
     }
+    if icon_name:
+        payload["CFBundleIconFile"] = icon_name
     return plistlib.dumps(payload, fmt=plistlib.FMT_XML, sort_keys=True)
 
 
@@ -221,6 +225,8 @@ def assemble_app_bundle(
     python_runtime_dir: Path,
     output_app: Path,
     version: ReleaseVersion,
+    *,
+    icon_path: Path | None = None,
 ) -> Path:
     """Assemble ``Blackwall.app`` with native Swift UI and bundled Python runtime."""
     if not swift_binary.is_file():
@@ -229,6 +235,8 @@ def assemble_app_bundle(
         raise FileNotFoundError(
             f"Python runtime directory not found: {python_runtime_dir}"
         )
+    if icon_path is not None and not icon_path.is_file():
+        raise FileNotFoundError(f"App icon file not found: {icon_path}")
     _find_python_executable(python_runtime_dir)
 
     if output_app.exists():
@@ -240,7 +248,12 @@ def assemble_app_bundle(
     macos_dir.mkdir(parents=True, exist_ok=True)
     resources_dir.mkdir(parents=True, exist_ok=True)
 
-    (contents_dir / "Info.plist").write_bytes(build_info_plist(version))
+    icon_name = icon_path.stem if icon_path is not None else None
+    (contents_dir / "Info.plist").write_bytes(
+        build_info_plist(version, icon_name=icon_name)
+    )
+    if icon_path is not None:
+        shutil.copy2(icon_path, resources_dir / icon_path.name)
 
     app_binary = macos_dir / "BlackwallApp"
     shutil.copy2(swift_binary, app_binary)
@@ -510,6 +523,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--run-number", default=None)
     parser.add_argument("--sign-identity", default="-")
     parser.add_argument("--entitlements", default=None, type=Path)
+    parser.add_argument("--icon", default=None, type=Path)
     parser.add_argument("--skip-smoke-test", action="store_true")
     return parser.parse_args(argv)
 
@@ -525,7 +539,13 @@ def main(argv: list[str] | None = None) -> int:
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     app_path = args.output_dir / "Blackwall.app"
-    assemble_app_bundle(args.swift_binary, args.python_runtime, app_path, version)
+    assemble_app_bundle(
+        args.swift_binary,
+        args.python_runtime,
+        app_path,
+        version,
+        icon_path=args.icon,
+    )
     verify_dependency_closure(app_path)
 
     if not args.skip_smoke_test:

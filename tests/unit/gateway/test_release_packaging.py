@@ -83,6 +83,35 @@ class TestArchAndBundleAssembly:
         assert parsed["CFBundleVersion"] == "3.0.0.7"
         assert parsed["LSUIElement"] is True
         assert parsed["LSMinimumSystemVersion"] == "13.0"
+        assert "CFBundleIconFile" not in parsed
+
+        with_icon = plistlib.loads(build_info_plist(info, icon_name="Blackwall"))
+        assert with_icon["CFBundleIconFile"] == "Blackwall"
+
+    def test_assemble_app_bundle_embeds_icns_icon(self, tmp_path: Path) -> None:
+        icon_file = REPO_ROOT / "macos" / "BlackwallApp" / "Resources" / "Blackwall.icns"
+        assert icon_file.is_file()
+        assert icon_file.read_bytes()[:4] == b"icns"
+
+        swift_bin = tmp_path / "BlackwallApp"
+        swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
+        py_runtime = tmp_path / "python_dist"
+        (py_runtime / "bin").mkdir(parents=True)
+        (py_runtime / "bin" / "python3").write_bytes(b"\xcf\xfa\xed\xfe\x00\x00\x00\x00")
+
+        app_path = tmp_path / "Blackwall.app"
+        assemble_app_bundle(
+            swift_bin,
+            py_runtime,
+            app_path,
+            normalize_release_version("v3.0.0-rc.1"),
+            icon_path=icon_file,
+        )
+        bundled_icon = app_path / "Contents" / "Resources" / "Blackwall.icns"
+        assert bundled_icon.is_file()
+        assert bundled_icon.read_bytes()[:4] == b"icns"
+        plist = plistlib.loads((app_path / "Contents" / "Info.plist").read_bytes())
+        assert plist["CFBundleIconFile"] == "Blackwall"
 
     def test_assemble_app_bundle_and_verify_clean_closure(self, tmp_path: Path) -> None:
         swift_bin = tmp_path / "BlackwallApp"
@@ -276,6 +305,7 @@ class TestGitHubReleaseWorkflowContract:
         # in release notes, and only publish on push tag events.
         assert "signing_mode=ad-hoc" in raw
         assert "--signing-mode" in raw
+        assert "--icon macos/BlackwallApp/Resources/Blackwall.icns" in raw
         assert "--require-hashes" in raw
         assert "--no-hashes" not in raw
         assert "Developer ID signing secrets are required for tagged releases" not in raw
