@@ -158,6 +158,7 @@ jobs:
             --output-dir dist \
             --run-number "$RUN_NUMBER" \
             --sign-identity "$SIGN_IDENTITY" \
+            --icon macos/BlackwallApp/Resources/Blackwall.icns \
             --entitlements scripts/packaging/entitlements.plist
 
       - name: Notarize, staple, and refresh DMG checksum
