@@ -1,7 +1,10 @@
+import atexit
 import os
 import sys
 import tempfile
-import atexit
+from contextlib import asynccontextmanager
+from typing import Annotated
+
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 
@@ -16,8 +19,6 @@ from blackwall.db.pool import AsyncConnectionPool
 db_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "blackwall.db"))
 audit_manager = AuditHookManager(db_path=db_path)
 audit_manager.start()
-
-app = FastAPI(title="Vulnerable Mock Application (FastAPI)")
 
 # Setup a WAL-enabled connection pool backed by a securely created temporary demo database
 demo_db_fd, demo_db_path = tempfile.mkstemp(suffix=".db", prefix="blackwall_demo_")
@@ -37,9 +38,10 @@ def cleanup_demo_db():
 atexit.register(cleanup_demo_db)
 
 
-@app.on_event("startup")
-async def startup_event():
-    """Initialize the database schema and seed records through the pool."""
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Own the pool across the app's lifetime (replaces deprecated on_event)."""
+    # Startup: initialize the database schema and seed records through the pool.
     await db_pool.initialize()
     async with db_pool.connection() as conn:
         await conn.execute(
@@ -57,21 +59,21 @@ async def startup_event():
                     ("bob", "user", "bob-token-789"),
                 ],
             )
+    try:
+        yield
+    finally:
+        # Shutdown: close the pool and clean up the temporary database.
+        await db_pool.close()
+        cleanup_demo_db()
 
 
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Close the connection pool and clean up the temporary database on shutdown."""
-    await db_pool.close()
-    cleanup_demo_db()
+app = FastAPI(title="Vulnerable Mock Application (FastAPI)", lifespan=lifespan)
 
 
 @app.get("/api/users")
-async def get_users(username: str = Query(...)):
+async def get_users(username: Annotated[str, Query()]):
     # Vulnerable SQL Injection surface
-    query = (
-        f"SELECT username, role FROM users WHERE username = '{username}'"  # noqa: S608
-    )
+    query = f"SELECT username, role FROM users WHERE username = '{username}'"  # noqa: S608
     try:
         async with db_pool.connection() as conn:
             cursor = await conn.execute(query)
