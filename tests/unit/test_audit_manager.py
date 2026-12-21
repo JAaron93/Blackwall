@@ -480,7 +480,12 @@ class TestHandleEventReentranceGuard:
     def test_reentrant_call_is_ignored(self, tmp_path):
         """Nested handle_event call while already handling is a no-op (no double-fire)."""
         mgr = _make_manager(tmp_path)
-        mgr.start()
+        # Enable directly instead of start(): start() registers the manager with
+        # the process-wide audit hook, so unrelated events from other tests (or
+        # from coverage instrumentation) can re-enter handle_event and flip the
+        # thread-local handling flag non-deterministically.
+        mgr.enabled = True
+        assert mgr not in _active_managers
 
         call_count = {"inner": 0}
         original_evaluate = mgr._evaluate_event
@@ -505,7 +510,7 @@ class TestHandleEventReentranceGuard:
             assert call_count["inner"] == 1
         finally:
             mgr._evaluate_event = original_evaluate
-            mgr.stop()
+            mgr.enabled = False
 
     def test_handling_flag_reset_after_exception(self, tmp_path):
         """The _handling flag is reset to False even when an exception is raised."""
