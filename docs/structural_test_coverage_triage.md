@@ -51,20 +51,35 @@ A fourth query replaces `tests/` with `src/` to distinguish symbols called only 
 
 After removing dunders, validators, properties and entry points, **105 symbols** remain. Of those, **27 are CLI commands/group functions** in `src/blackwall/cli.py`, directly exercised by `tests/unit/test_p2_cli_branches.py` (97 cases) via `CliRunner` — a deliberate invisibility of the graph, not a gap.
 
-The remaining ~78 cluster as follows:
+The remaining **78** symbols cluster as follows. Only the first three rows have per-symbol evidence in the test suite; all other rows are explicitly **unverified** and must not be read as proven coverage.
 
-| File | Symbols | Assessment |
+### Assessed with evidence
+
+| File | Symbols | Evidence |
 |---|---:|---|
-| `enterprise/advanced_threat_detection/evaluation.py` | 21 | Exercised through `tests/evaluation/` and BDD environment scenarios |
-| `enterprise/advanced_threat_detection/alert_bus.py` | 8 | Exercised via property tests, BDD steps and integration fixtures (`AlertBus()` + `publish`/`get_alerts`) |
-| `enterprise/advanced_threat_detection/orchestrator.py` | 4 | Covered via orchestrator BDD/integration paths and mocked subsystem tests |
-| `enterprise/mcp/falco_mcp.py`, `vault_mcp.py` | 4 each | Adapter methods invoked behind MCP client abstractions |
-| `threat_intel/circuit_breaker.py`, `enterprise/kernel/probe.py`, `.../k8s.py`, `threat_intel/harpoon.py` | 3 each | Covered through provider/driver integration tests |
-| `policy/watcher.py` (`on_created`, `on_moved`) | 2 | Watchdog callbacks, exercised via file-system events |
+| `enterprise/advanced_threat_detection/evaluation.py` | 21 | `tests/evaluation/` scenarios construct `EvaluationEnvironmentManager` and exercise store operations |
+| `enterprise/advanced_threat_detection/alert_bus.py` | 8 | `tests/property/test_prompt_injection_properties.py`, `tests/step_defs/test_inbound_protocol_filter_bdd.py`, `tests/integration/test_orchestrator_breach_defenses.py` construct `AlertBus()` and call `publish`/`get_alerts` |
+| `enterprise/advanced_threat_detection/orchestrator.py` | 4 | `tests/integration/test_orchestrator_breach_defenses.py` and mocked orchestrator unit suites exercise lifecycle methods |
+
+### Unverified / unresolved (45 symbols)
+
+| File | Symbols | Status |
+|---|---:|---|
+| `enterprise/mcp/falco_mcp.py` | 4 | Unverified — adapter abstraction |
+| `threat_intel/circuit_breaker.py` | 3 | Unverified |
+| `enterprise/kernel/probe.py` | 3 | Unverified |
+| `enterprise/advanced_threat_detection/k8s.py` | 3 | Unverified |
+| `threat_intel/harpoon.py` | 3 | Unverified |
+| `policy/watcher.py` (`on_created`, `on_moved`) | 2 | **Unverified** — the available watcher tests call only `on_modified` (e.g. `tests/unit/test_policy_watcher_debounced.py`); no test evidence reaches `on_created` or `on_moved` |
+| `policy/server.py` | 2 | Unverified |
+| `policy/semantic.py` | 2 | Unverified (`triage` implementations) |
+| `enterprise/identity/sidecar.py` | 2 | Unverified |
+| `mcp/codebase_memory.py` | 2 | Unverified |
+| `threat_intel/otx.py`, `attribution/provider.py`, `threat_intel/models.py`, `eval/aggregator.py`, `enterprise/pipeline/wrapper.py`, `threat_intel/orchestrator.py`, `resolver.py`, `enterprise/mcp/vault_mcp.py`, `api/webhook_listener.py`, `benchmarks/runner.py`, `eval/regression_tracker.py`, `security/vault.py`, `enterprise/mcp/sandbox_mcp.py`, `gateway/upstream.py`, `sync_resolver.py`, `enterprise/advanced_threat_detection/quota_enforcer.py`, `middleware/context_hygiene.py`, `enterprise/advanced_threat_detection/bridge.py`, `interception.py` | 1 each | Unverified — single symbol per module; spot-check before claiming coverage |
 
 ## 4. Conclusion and follow-up policy
 
-- **No mandatory new tests result from this triage.** The 85% combined-coverage target is met at 88.89%, every bucket above is explained by dynamic framework invocation or indirect coverage, and the remaining ~78 symbols are in modules already covered by unit/property/BDD suites.
+- **No mandatory new tests result from this triage.** The 85% combined-coverage target is met at 88.89%, and the framework buckets (dunders, validators, properties, entry points, callbacks, private helpers) are explained by dynamic invocation or module-level tests. However, **45 of the 78 remaining public symbols are explicitly unverified** — notably `policy/watcher.py::on_created` / `on_moved`, which have no test evidence — so the triage is complete as an inventory but not as proof that every symbol is exercised.
 - Treat "zero direct test callers" as a **triage signal only**. Do not open PRs to add direct tests for Click commands, Pydantic validators, dunders, or `@property` accessors — that would add chatty tests without increasing behavioral confidence.
 - If a future change lowers branch coverage in one of the clustered modules, add a direct unit test for the specific branch rather than sweeping the whole bucket.
 
@@ -72,6 +87,6 @@ The remaining ~78 cluster as follows:
 
 1. Ensure the project is indexed: `index_status(project="Users-pretermodernist-Developer-Personal-Blackwall")`; re-index with `index_repository(mode="fast")` if stale.
 2. Run the four Cypher queries above with `query_graph` and compute the set difference on `qualified_name`.
-3. Compare the resulting count with the 590 baseline in this document; investigate only a **decrease in tested symbols** or a new module appearing in the second-axis table.
+3. Compare **sets**, not just counts: diff the current zero-direct-test-caller `qualified_name` set against the 590-symbol baseline in this document, and diff the tested-symbol set as well. Investigate removals (newly tested symbols), additions (new untested symbols — including a single new function in an already-covered module), and any new file appearing in the unverified table. A count change alone is insufficient: adding one untested function to an existing module raises the zero-caller count without changing the tested count or introducing a new module.
 
 BDD health at this snapshot: 68 `.feature` files, 315/316 BDD tests collected, 0 undefined steps.
