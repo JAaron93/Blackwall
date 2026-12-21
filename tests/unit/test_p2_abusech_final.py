@@ -140,16 +140,21 @@ async def test_execute_post_status_and_payload_paths(
     assert kwargs["headers"]["Auth-Key"] == "BW_SYNTHETIC_KEY"
 
 
-async def test_execute_post_omits_auth_header_without_key() -> None:
-    provider, session = _provider_with_response(
-        _Response(200, {"query_status": "ok"}), auth=""
-    )
-    with patch.object(
-        abusech_module.aiohttp,
-        "ClientSession",
-        side_effect=lambda *_a, **_k: _SessionFactory(session),
-    ):
-        await provider._execute_post("https://example.invalid")
+async def test_execute_post_omits_auth_header_without_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing_config = tmp_path / ".blackwall" / "config.yaml"
+    monkeypatch.setattr(abusech_module.os.path, "expanduser", lambda _p: str(missing_config))
+    with patch.dict(os.environ, {}, clear=True):
+        provider, session = _provider_with_response(
+            _Response(200, {"query_status": "ok"}), auth=""
+        )
+        with patch.object(
+            abusech_module.aiohttp,
+            "ClientSession",
+            side_effect=lambda *_a, **_k: _SessionFactory(session),
+        ):
+            await provider._execute_post("https://example.invalid")
     assert "Auth-Key" not in session.calls[0][1]["headers"]
 
 
