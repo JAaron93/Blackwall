@@ -4,7 +4,7 @@ Date: 2026-12-21 · Graph snapshot: `Users-pretermodernist-Developer-Personal-Bl
 
 ## 1. Purpose
 
-Line/branch coverage answers "did this line run?" but not "is this symbol reachable from the test suite?". This document records a one-time triage of every production function/method in `src/blackwall/**` that has **zero inbound `CALLS` edges from files under `tests/`**, so the result is reproducible instead of an unverifiable prose claim.
+Line/branch coverage answers "did this line run?" but not "is this symbol reachable from the test suite?". This document records a one-time triage of every production function/method in `src/blackwall/**` that has **zero inbound `CALLS` edges from files under `tests/`**, so the result is reproducible instead of an unverifiable prose claim. The full symbol sets are committed as [`docs/structural_test_coverage_triage_baseline.json`](structural_test_coverage_triage_baseline.json); the counts in this document are only a human-readable summary of those sets.
 
 **Key caveat:** zero direct test callers does **not** mean untested. Click commands are invoked through `CliRunner`, Pydantic validators through model construction, watcher callbacks through file-system events, and BDD steps through pytest-bdd fixtures — none of which appear as direct `CALLS` from a `tests/` file. The full unit suite at this snapshot is **88.89% combined coverage** (lines 90.91%, branches 82.74%), so this triage is a reachability audit, not a coverage-gap list.
 
@@ -86,7 +86,17 @@ The remaining **78** symbols cluster as follows. Only the first three rows have 
 ## 5. Reproducing / refreshing
 
 1. Ensure the project is indexed: `index_status(project="Users-pretermodernist-Developer-Personal-Blackwall")`; re-index with `index_repository(mode="fast")` if stale.
-2. Run the four Cypher queries above with `query_graph` and compute the set difference on `qualified_name`.
-3. Compare **sets**, not just counts: diff the current zero-direct-test-caller `qualified_name` set against the 590-symbol baseline in this document, and diff the tested-symbol set as well. Investigate removals (newly tested symbols), additions (new untested symbols — including a single new function in an already-covered module), and any new file appearing in the unverified table. A count change alone is insufficient: adding one untested function to an existing module raises the zero-caller count without changing the tested count or introducing a new module.
+2. Run the four Cypher queries above with `query_graph` and export the two `qualified_name` sets: the zero-direct-test-caller symbols and the distinct callees from `tests/**`.
+3. Write a current snapshot in the baseline schema — `{"zero_direct_test_callers": [{"qualified_name", "name", "file_path", "bucket", "internally_called"}, ...], "tested_qualified_names": [...]}`.
+4. Diff the **sets**, not just counts, against the committed baseline artifact:
+
+   ```bash
+   python scripts/compare_structural_triage.py /path/to/current-snapshot.json --fail-on-new
+   ```
+
+   This prints `new_zero_callers`, `resolved_zero_callers`, `new_zero_caller_files`, `new_tested` and `no_longer_tested`. Investigate **every** addition — including a single new untested function in an already-covered module. That case raises the zero-caller count without lowering the tested count or introducing a new file, so neither a count-only nor a file-only check would surface it; only the `qualified_name` set diff does.
+
+5. Compare the current counts with the baseline artifact's `counts` object. When the graph legitimately changes, update this document's tables **and** the baseline artifact in the same commit so the set diff remains meaningful.
+6. The baseline artifact's integrity is enforced by `tests/unit/test_structural_triage_baseline.py`: it checks that stored counts match the stored sets, that bucket counts sum to 590, that the tested and zero-caller sets are disjoint, and it includes two mutation scenarios proving the diff detects (a) a new untested symbol in an existing module and (b) a symbol swap that leaves both counts and the file set unchanged.
 
 BDD health at this snapshot: 68 `.feature` files, 315/316 BDD tests collected, 0 undefined steps.
