@@ -10,15 +10,33 @@ import UserNotifications
 struct BlackwallMenuBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = TrayModel()
+    private static let menuBarIcon = loadMenuBarTemplateImage()
 
     var body: some Scene {
         MenuBarExtra {
             MenuContent(model: model)
         } label: {
-            Image(systemName: model.iconName)
-                .renderingMode(.template)
+            if let icon = Self.menuBarIcon {
+                Image(nsImage: icon)
+            } else {
+                Image(systemName: model.iconName)
+                    .renderingMode(.template)
+            }
         }
         .menuBarExtraStyle(.menu)
+    }
+
+    private static func loadMenuBarTemplateImage() -> NSImage? {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("MenuBarIconTemplate.png"),
+              let image = NSImage(contentsOf: url)
+        else {
+            return nil
+        }
+        image.isTemplate = true
+        let targetHeight: CGFloat = 18
+        let aspect = image.size.height > 0 ? image.size.width / image.size.height : 1.0
+        image.size = NSSize(width: targetHeight * aspect, height: targetHeight)
+        return image
     }
 }
 
@@ -76,6 +94,15 @@ final class TrayModel: ObservableObject {
         case "quarantine": return "shield.exclamation"
         case "protected": return "shield.checkered"
         default: return "shield.slash"
+        }
+    }
+
+    var statusLabel: String {
+        switch state {
+        case "blocked": return "Threat Blocked"
+        case "quarantine": return "Quarantine"
+        case "protected": return "Protected"
+        default: return "Stopped"
         }
     }
 
@@ -163,6 +190,7 @@ struct MenuContent: View {
     @ObservedObject var model: TrayModel
 
     var body: some View {
+        Label(model.statusLabel, systemImage: model.iconName)
         Text("Service: \(model.state == "offline" ? "Stopped" : "Running")")
         Text("Threat signatures: \(model.signatureCount)")
         ForEach(Array(model.incidents.prefix(3)), id: \.self) { incident in

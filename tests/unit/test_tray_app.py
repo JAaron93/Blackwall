@@ -309,3 +309,18 @@ class TestTrayCLIAndSwiftContract:
         assert "firstIndex(where:" in source  # dedupe: deliver only new events
         assert "terminationStatus" in source  # registration failures are surfaced
         assert '"-m", "blackwall.cli"' in source  # Python fallback registration prefix
+
+    def test_swift_app_uses_menu_bar_template_icon_and_dropdown_status(self) -> None:
+        source = SWIFT_SOURCE.read_text(encoding="utf-8")
+        assert "MenuBarIconTemplate.png" in source
+        assert "isTemplate = true" in source
+        assert "statusLabel" in source
+        # Live protection state belongs in MenuContent dropdown, not the menu bar label.
+        label_section = source.split("label: {", maxsplit=1)[1].split(
+            ".menuBarExtraStyle", maxsplit=1
+        )[0]
+        assert "statusLabel" not in label_section
+        assert "Circle(" not in label_section
+        menu_section = source.split("struct MenuContent", maxsplit=1)[1]
+        assert "model.statusLabel" in menu_section
+        assert "model.iconName" in menu_section

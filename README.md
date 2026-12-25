@@ -157,7 +157,7 @@ blackwall hook uninstall
 
 #### macOS menu bar tray
 
-The native SwiftUI menu bar app source lives in [`macos/BlackwallApp`](macos/BlackwallApp) and builds with `swift build --package-path macos/BlackwallApp`. It polls the protected `~/.blackwall/tray_status.json` snapshot and `~/.blackwall/tray_events.jsonl` event log, switching its shield icon between protected/quarantine/blocked states and presenting native notifications for `BLOCK`/`QUARANTINE` verdicts. Notification payloads contain only allowlisted, credential-redacted tool/agent names and a bounded risk percentage — no raw payloads or credentials.
+The native SwiftUI menu bar app source lives in [`macos/BlackwallApp`](macos/BlackwallApp) and builds with `swift build --package-path macos/BlackwallApp`. It displays a monochrome `"BW"` outline template icon ([`MenuBarIconTemplate.png`](macos/BlackwallApp/Resources/MenuBarIconTemplate.png)) in the macOS menu bar and polls the protected `~/.blackwall/tray_status.json` snapshot and `~/.blackwall/tray_events.jsonl` event log, showing the live protection state (`Protected` / `Quarantine` / `Threat Blocked` / `Stopped`) inside the dropdown menu and presenting native notifications for `BLOCK`/`QUARANTINE` verdicts. Notification payloads contain only allowlisted, credential-redacted tool/agent names and a bounded risk percentage — no raw payloads or credentials.
 
 ```bash
 blackwall tray status                       # publish the current tray snapshot
@@ -172,7 +172,7 @@ Release tags (`v*`, such as `v3.0.0-rc.1` for pre-releases and `v3.0.0` for stab
 
 By default, `.dmg` releases are ad-hoc signed (`codesign -s -`) with published `.sha256` checksums so no paid Apple Developer Program enrollment is required. After verifying `shasum -a 256 -c Blackwall-*.dmg.sha256` and dragging `Blackwall.app` to `/Applications`, allow the app once in **System Settings → Privacy & Security → Open Anyway** on first launch. (If Developer ID and Apple Notary secrets are configured on GitHub, CI signs and notarizes automatically.)
 
-The macOS app icon source lives at [`macos/BlackwallApp/Resources/AppIcon-1024.png`](macos/BlackwallApp/Resources/AppIcon-1024.png), compiled to [`Blackwall.icns`](macos/BlackwallApp/Resources/Blackwall.icns) via `iconutil` and embedded by passing `--icon macos/BlackwallApp/Resources/Blackwall.icns` to [`scripts/packaging/package_macos.py`](scripts/packaging/package_macos.py).
+The macOS app icon source lives at [`macos/BlackwallApp/Resources/AppIcon-1024.png`](macos/BlackwallApp/Resources/AppIcon-1024.png), compiled to [`Blackwall.icns`](macos/BlackwallApp/Resources/Blackwall.icns) via `iconutil` and embedded by passing `--icon macos/BlackwallApp/Resources/Blackwall.icns` to [`scripts/packaging/package_macos.py`](scripts/packaging/package_macos.py). The monochrome menu bar template icon lives at [`macos/BlackwallApp/Resources/MenuBarIconTemplate.png`](macos/BlackwallApp/Resources/MenuBarIconTemplate.png) and is bundled via `--menu-bar-icon macos/BlackwallApp/Resources/MenuBarIconTemplate.png`.
 
 ---
 
