@@ -719,7 +719,7 @@ async def test_aclose_without_client_is_a_noop():
 
 
 async def test_resolver_close_closes_owned_jev_provider_client(monkeypatch):
-    """Greptile P2: SyncResolver.close() must reach the semantic provider so
+    """Automated review P2: SyncResolver.close() must reach the semantic provider so
     repeatedly created resolvers cannot leak API connection pools."""
     from blackwall.sync_resolver import SyncResolver
 

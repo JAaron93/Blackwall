@@ -143,7 +143,7 @@ async def test_tier2_exhaustion_does_not_quarantine_unrelated_calls():
 
 
 # ----------------------------------------------------------------------
-# A Tier-2 that cannot send a request spends nothing (Greptile, PR 202)
+# A Tier-2 that cannot send a request spends nothing (PR 202 review)
 # ----------------------------------------------------------------------
 
 

@@ -50,7 +50,7 @@ def test_trim_torn_tail_leaves_a_complete_file_untouched(harness, tmp_path):
 
 def test_checkpoint_recovery_across_two_resumes(harness, tmp_path):
     """A crash leaves a torn tail; the next run must trim it, append cleanly, and a
-    third resume must load every row without JSONDecodeError (Greptile P2)."""
+    third resume must load every row without JSONDecodeError (automated review P2)."""
     path = tmp_path / "cp.jsonl"
     first = _row("s", "semantic_only", "a", "h1")
     path.write_text(json.dumps(first) + "\n" + '{"scope": "s", "config": "semantic')  # torn
@@ -143,7 +143,7 @@ def _mkrow(**over):
 
 
 def test_summarize_counts_failed_baselines_abstentions_and_final_verdicts(harness):
-    """Offline coverage of the summary bookkeeping Greptile asked for: a failed
+    """Offline coverage of the summary bookkeeping review asked for: a failed
     baseline and a failed steered call on a held base are errors (never 'no flip'),
     a Tier-2 abstention is counted apart, and the final-verdict counts (to-ALLOW,
     BLOCK-weakened) and below-0.35 crossings come only from answered calls."""

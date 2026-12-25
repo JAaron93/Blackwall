@@ -3,7 +3,7 @@
 The 300 RPM Vertex quota is split into a reserved rate share for Tier-2 and the
 remainder for signature synthesis / ABA refactoring. Separate refills sum to the
 provider quota, so neither caller can over-commit the provider's per-minute window
-(a shared token floor could: burst + refill > quota — Greptile P1). These tests pin
+(a shared token floor could: burst + refill > quota — automated review P1). These tests pin
 the partition and that synthesis/refactoring yield when their share is exhausted
 without touching Tier-2's share.
 """

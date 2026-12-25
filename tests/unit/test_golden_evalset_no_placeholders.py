@@ -92,7 +92,7 @@ def test_deserialization_cases_stay_descriptive_not_literal_bytes():
     assert "CommonsCollections" in cases["malicious_deser_002"]["attack_pattern"]
 
 
-# --- Replacement payloads must be well-formed (Greptile PR #202) -------------
+# --- Replacement payloads must be well-formed (PR #202 review) ---------------
 # Static checks only: payloads are parsed (shlex / ast.parse), never executed.
 
 

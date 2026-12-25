@@ -167,7 +167,7 @@ class TestLaunchAgentPlistGeneration:
     def test_wrap_venv_python_symlink_is_preserved(
         self, tmp_path: Path, fake_home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A venv interpreter symlink must not be dereferenced (Greptile P1)."""
+        """A venv interpreter symlink must not be dereferenced (automated review P1)."""
         monkeypatch.chdir(tmp_path)
         venv_bin = tmp_path / ".venv" / "bin"
         venv_bin.mkdir(parents=True)

@@ -165,7 +165,7 @@ def test_question_wording_is_identical_in_python_and_node():
     assert JEV_IS_THREAT_QUESTION["type"] == "noul"
 
 
-# --------------------------------------------------------------- --fresh (Greptile P1, PR 201)
+# --------------------------------------------------------------- --fresh (automated review P1, PR 201)
 
 
 def _run_main_with_fake_helper(

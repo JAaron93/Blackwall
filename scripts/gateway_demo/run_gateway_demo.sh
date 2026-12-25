@@ -148,7 +148,7 @@ fetch_page() {
 
 run_honeypot_demo() {
   # Ownership guard: a stale/squatting listener must not satisfy readiness or
-  # make our own server "succeed" after it failed to bind (Greptile P2 review).
+  # make our own server "succeed" after it failed to bind (automated review P2).
   # _port_guard.py exits 0 when the port IS occupied, 1 when it is free.
   if "${PYTHON_BIN}" "${REPO_ROOT}/scripts/gateway_demo/_port_guard.py" "${HONEYPOT_PORT}"; then
     echo "[honeypot] port ${HONEYPOT_PORT} already served; refusing to start" >&2
