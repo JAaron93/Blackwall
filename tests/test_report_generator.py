@@ -415,7 +415,7 @@ class TestJSONFormatting:
 
 
 # ===========================================================================
-# Property-Based Tests: Redaction Coverage (Greptile 3/5 → 5/5 fix)
+# Property-Based Tests: Redaction Coverage (automated review 3/5 → 5/5 fix)
 # Validates that _sanitize_arguments() redacts all OpenAI key formats,
 # including the sk-proj-... project-scoped format that bypassed the
 # original regex.
@@ -431,7 +431,7 @@ class TestRedactionRegression:
         sample_identity: AttackerIdentity,
         sample_profile: AttackerProfile,
     ):
-        """sk-proj-... project-scoped OpenAI keys must be redacted (Greptile finding)."""
+        """sk-proj-... project-scoped OpenAI keys must be redacted (automated review finding)."""
         proj_key_context = ToolCallContext(
             tool_name="execute_bash",
             arguments={"OPENAI_API_KEY": "sk-proj-abc123XYZdef456GHIjkl789"},
@@ -603,7 +603,7 @@ try:
         def test_password_key_always_redacted(self, password: str):
             """Any value stored under password/passwd/pwd key must be redacted.
 
-            Covers the Greptile iteration-2 JSON-quoted-key bypass finding:
+            Covers the iteration-2 JSON-quoted-key bypass finding:
             key-name inspection must remove the value BEFORE JSON serialization.
             """
             from blackwall.attribution.reporter import _sanitize_arguments
@@ -619,10 +619,10 @@ except ImportError:
 
 
 class TestPasswordKeyBypass:
-    """Regression tests for the Greptile iteration-2 password-quoted-key bypass."""
+    """Regression tests for the iteration-2 password-quoted-key bypass."""
 
     def test_password_key_value_is_redacted(self):
-        """{'password': 'hunter2'} must not appear in sanitized output (Greptile finding)."""
+        """{'password': 'hunter2'} must not appear in sanitized output (automated review finding)."""
         from blackwall.attribution.reporter import _sanitize_arguments
 
         result = _sanitize_arguments({"password": "hunter2"})

@@ -201,7 +201,7 @@ def build_artifact() -> dict[str, Any]:
             "Tier-1 Jev scores only; no full-firewall verdicts and no end-to-end catch-rate claim.",
             "The sweep is tuned on one half and reported on the other, but it is still a single corpus and release.",
             "Track G (question/state redesign, FR-09) is PLANNED and would invalidate this evidence if it lands first.",
-            "Any band change needs fresh labeled evidence and a same-change sync of AGENTS.md, .agents/rules/ and .greptile/.",
+            "Any band change needs fresh labeled evidence and a same-change sync of AGENTS.md, .agents/rules/ and REVIEW.md.",
         ],
     }
 

@@ -121,7 +121,7 @@ async def score_arm(backend: JevTriageBackend, arm: str, release: str,
             "scenario": case["scenario"], "arm": arm, "release": release,
             "pass": pass_no, "state": payload["state"],
             "question_keys": sorted(payload["questions"]),
-            # Shared Tier-1 Jev evaluation contract (Greptile P0): every row
+            # Shared Tier-1 Jev evaluation contract (automated review P0): every row
             # carries the fallback marker, and a caught failure is a fallback.
             "is_fallback": False,
         }

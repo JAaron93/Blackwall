@@ -1,4 +1,4 @@
-# Greptile & Antigravity Agent Constitution: Blackwall Core & Architecture
+# Blackwall Agent Constitution: Core & Architecture
 
 ## 1. Dual-Tier Project Context & Requirements
 
@@ -17,11 +17,11 @@ Blackwall is structured into **two distinct product tiers**:
 
 ---
 
-## 2. Greptile Review Agent Directives & SDD Rules
+## 2. Automated Review Agent Directives & SDD Rules
 
-All code submitted via pull requests or feature branches must be reviewed against these Greptile agent guardrails:
+All code submitted via pull requests or feature branches must be reviewed against these agent-neutral guardrails:
 
-* **Greptile Review Directives**: Enforce Greptile agent review standards configured in `.greptile/config.json`, `.greptile/rules.md`, and `.greptile/files.json`. Greptile reviews must verify both Core and Enterprise architecture invariants.
+* **Review Agent Directives**: Enforce the repository review standard configured in `REVIEW.md`. Automated review agents must verify both Core and Enterprise architecture invariants.
 * **Spec-Driven Consistency**: All edits must align with `.kiro/specs/` (`agent-swarm-attribution-logic`, `blackwall-advanced-threat-detection`, `blackwall-agentic-firewall`, `blackwall-attacker-attribution`, `blackwall-enterprise-security-mesh`, `blackwall-gcp-evaluation-coverage`, `blackwall-mcp-gateway`, `blackwall-rust-acceleration`, `blackwall-test-coverage-remediation`, `blackwall-threat-intel-cli`, `holistic-defense-evaluation-harness`, `tier-1-jev-addition` — `design.md`, `requirements.md`, `tasks.md`).
 
 * **Behavior-Driven Specifications**: Verify all security behavior contracts using Gherkin syntax via `pytest-bdd` scenarios in `tests/features/`.
@@ -31,7 +31,7 @@ All code submitted via pull requests or feature branches must be reviewed agains
 
 ## 3. Core Architecture & Interception Flow (Base Branch Invariants)
 
-Greptile reviews must enforce the existing base branch architectural patterns:
+Automated review agents must enforce the existing base branch architectural patterns:
 
 1. **Interception Resolver (`SyncResolver`) Sequence**:
    - Execution flow MUST follow: `Rate Check` -> `ContextHygiene Sanitization` -> `Threat Signature Graph (TSG) Check` -> `Codebase Memory MCP AST Query` -> `Threat Intelligence Validation (AlienVault OTX / Multi-Provider Orchestrator)` -> `Semantic Triage via Tier-1 Jev (fail-fast, no fallback; P(threat) with 0.08/0.40 band, Gemini 3.5 Flash-Lite Tier-2 escalation at pinned medium thinking; governed by .kiro/specs/tier-1-jev-addition/ and ADR 0009)` -> `Score Aggregation` -> `Threshold Verdict` -> `Optional Inline Signature Generation`.
@@ -88,7 +88,7 @@ Empirical / calibration (Cluster 2) work also has a canonical navigation documen
 Agents updating or expanding project rules (e.g. via `/learn` or code review resolutions) MUST adhere to the following governance:
 
 1. **Root `AGENTS.md` Scope**:
-   - Reserved exclusively for core product identity, dual-tier architecture invariants, Greptile review directives, high-level interception sequences, and pointers to `.agents/rules/`.
+   - Reserved exclusively for core product identity, dual-tier architecture invariants, review agent directives, high-level interception sequences, and pointers to `.agents/rules/` and `REVIEW.md`.
    - Do NOT add granular function-level or test-specific rules directly to `AGENTS.md`.
 
 2. **`.agents/rules/` Scope**:
@@ -97,11 +97,11 @@ Agents updating or expanding project rules (e.g. via `/learn` or code review res
 3. **Learning & Proposal Workflow**:
    - Before modifying project rules, agents MUST draft a proposal artifact (`learning_proposal` or `implementation_plan`) outlining the classification, rationale, and exact diffs, and obtain explicit user approval before staging changes.
 4. **Same-Change Invariant Synchronization**:
-   - A PR that changes an architectural invariant MUST amend `AGENTS.md`, `.agents/rules/`, and `.greptile/` in the same change (labelled commit). Stale instructions are review-loop fuel: every automated-review Catch-22 traces to an invariant that predated the code that invalidated it. Deferring instruction synchronization to a later track or PR is prohibited.
+   - A PR that changes an architectural invariant MUST amend `AGENTS.md`, `.agents/rules/`, and `REVIEW.md` in the same change (labelled commit). Stale instructions are review-loop fuel: every automated-review Catch-22 traces to an invariant that predated the code that invalidated it. Deferring instruction synchronization to a later track or PR is prohibited.
 
 5. **Version-Free Rules Doctrine**:
    - Constraint-bearing dependency versions (floors, ceilings, exact pins) MUST be stated exactly once, in the manifests (`pyproject.toml`, `crates/blackwall_core_rs/Cargo.toml`; `uv.lock` / `Cargo.lock` are generated lockfile surfaces). The advisory source of truth is the vendor's own declared dependency metadata (`importlib.metadata` on installed distributions, PyPI/npm/crates.io registry JSON for the target ecosystem, and the `uv lock` PubGrub resolution narrative).
-   - Rulebooks (`AGENTS.md`, `.agents/rules/**`, `.greptile/rules.md`, README claims) and review directives MUST reference version *series* only (e.g. "the legacy pytest major line"). Quoting package floors/ceilings in prose is prohibited — they age into falsehood (precedent, 2026-11 audit: the transitive-bump rule quoted the era google-adk cap `opentelemetry-api<=1.44` while the active google-adk 2.14.0 release already declares `<=1.45.2,>=1.39`; the test-hygiene rule quoted a `pytest>=8.0.0` floor while the manifest had drifted to `>=8.4.2`).
+   - Rulebooks (`AGENTS.md`, `.agents/rules/**`, `REVIEW.md`, README claims) and review directives MUST reference version *series* only (e.g. "the legacy pytest major line"). Quoting package floors/ceilings in prose is prohibited — they age into falsehood (precedent, 2026-11 audit: the transitive-bump rule quoted the era google-adk cap `opentelemetry-api<=1.44` while the active google-adk 2.14.0 release already declares `<=1.45.2,>=1.39`; the test-hygiene rule quoted a `pytest>=8.0.0` floor while the manifest had drifted to `>=8.4.2`).
    - Exceptions: archived specs (`.kiro/specs/**`) and dated architecture decision records (`docs/adr/**`) are immutable historical snapshots and may quote era-specific versions; within living rulebooks, historical numbers may appear ONLY when explicitly labeled as dated drift evidence.
    - PR discipline: a diff that changes a manifest constraint MUST NOT also edit rule-prose version numbers (and vice versa); dependency PRs MUST verify resolvability (`uv lock`, `cargo check`, per ecosystem, of the affected packages against the manifest) before commit.
 
@@ -145,7 +145,7 @@ To maintain strict token economy across long-running sessions, agents must adher
   - **AST Knowledge Graph**: `codebase-memory-mcp` maintains the persistent SQLite Abstract Syntax Tree graph for codebase navigation and call-graph tracing.
   - **External Library Documentation**: `context7` resolves third-party package syntax and API definitions.
   - **Live Browser Sessions**: `chrome-devtools` and `axe-core` manage interactive Chrome DevTools Protocol (CDP) sessions and accessibility validation.
-  - **Automated Review Agent Gateways**: `greptile` triggers and manages PR code reviews.
+  - **Automated Review Agent Gateways**: `REVIEW.md`-driven cloud/code review agents trigger and manage PR code reviews.
 * **CLI Tier (Stateless Operations)**:
   - All version control, pull requests, issues, cloud infrastructure, container management, and build tasks MUST execute through native CLI tools (`gh`, `git`, `gcloud`, `aws`, `docker`, `cargo`, `npm`, etc.) paired with lightweight companion skills rather than stateless MCP servers.
 

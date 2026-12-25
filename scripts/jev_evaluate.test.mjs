@@ -340,7 +340,7 @@ test('batch: a row from the same model is reused without any API call', async ()
 
 // ------------------------------------------- error responses release their body
 
-/** A Response whose body reports when it is cancelled (Greptile P2, PR 201). */
+/** A Response whose body reports when it is cancelled (automated review P2, PR 201). */
 function spyResponse(status, onCancel) {
   const body = new ReadableStream({
     start(controller) {

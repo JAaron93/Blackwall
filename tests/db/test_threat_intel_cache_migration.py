@@ -51,7 +51,7 @@ async def test_dict_api_roundtrips_through_unified_table(tmp_path):
 
 @pytest.mark.asyncio
 async def test_raw_written_row_is_readable_by_typed_lookup(tmp_path):
-    """Regression (Greptile P1): a raw-dictionary row must not become a
+    """Regression (automated review P1): a raw-dictionary row must not become a
     typed-lookup cache miss — the enriched payload must validate as
     ThreatIntelResponse so both readers share the unified table."""
     repo = SQLiteThreatRepository(db_path=str(tmp_path / "bw3.db"))
