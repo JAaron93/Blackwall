@@ -172,6 +172,8 @@ Release tags (`v*`, such as `v3.0.0-rc.1` for pre-releases and `v3.0.0` for stab
 
 By default, `.dmg` releases are ad-hoc signed (`codesign -s -`) with published `.sha256` checksums so no paid Apple Developer Program enrollment is required. After verifying `shasum -a 256 -c Blackwall-*.dmg.sha256` and dragging `Blackwall.app` to `/Applications`, allow the app once in **System Settings → Privacy & Security → Open Anyway** on first launch. (If Developer ID and Apple Notary secrets are configured on GitHub, CI signs and notarizes automatically.)
 
+The macOS app icon source lives at [`macos/BlackwallApp/Resources/AppIcon-1024.png`](macos/BlackwallApp/Resources/AppIcon-1024.png), compiled to [`Blackwall.icns`](macos/BlackwallApp/Resources/Blackwall.icns) via `iconutil` and embedded by passing `--icon macos/BlackwallApp/Resources/Blackwall.icns` to [`scripts/packaging/package_macos.py`](scripts/packaging/package_macos.py).
+
 ---
 
 ## 🛡️ MCP Gateway Demos
