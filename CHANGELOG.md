@@ -2,6 +2,11 @@
 
 All notable user-facing changes, new features, and breaking changes for Blackwall Core are documented here.
 
+## [Unreleased]
+
+### Added
+- **Custom macOS App Icon (`Blackwall.app`):** Added the Cyber Y2K / Gen X Soft Club `"BW"` icon (`macos/BlackwallApp/Resources/AppIcon-1024.png` and `Blackwall.icns`), embedded via `CFBundleIconFile` and `--icon` in `scripts/packaging/package_macos.py` (PR #268; follows `v3.0.0-rc.1`).
+
 ## [3.0.0-rc.1] — Pre-release Candidate (Since v2.0.0-MVP)
 
 > [!NOTE]
