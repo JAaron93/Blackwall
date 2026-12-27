@@ -5,6 +5,7 @@ All notable user-facing changes, new features, and breaking changes for Blackwal
 ## [Unreleased]
 
 ### Added
+- **Custom macOS DMG Background & Volume Icon:** Added the Flared Variant 1 installer backdrop (`macos/BlackwallApp/Resources/dmg-background.png`, `1200×800 @ 144 DPI`) and custom brushed-silver volume icon (`VolumeIcon-1024.png` / `VolumeIcon.icns`), applied via `--dmg-background` and `--volume-icon` in `scripts/packaging/package_macos.py` and `.github/workflows/release_packages.yml` (with Finder layout applied before `SetFile -a C` so `.VolumeIcon.icns` stays intact).
 - **Custom macOS Menu Bar Template Icon (`Blackwall.app`):** Added the Outline `"BW"` monochrome template icon (`macos/BlackwallApp/Resources/MenuBarIconTemplate.png`), bundled via `--menu-bar-icon` in `scripts/packaging/package_macos.py` and `.github/workflows/release_packages.yml`, with live protection state (`Protected` / `Quarantine` / `Threat Blocked` / `Stopped`) displayed inside the dropdown menu.
 - **Custom macOS App Icon (`Blackwall.app`):** Added the Cyber Y2K / Gen X Soft Club `"BW"` icon (`macos/BlackwallApp/Resources/AppIcon-1024.png` and `Blackwall.icns`), embedded via `CFBundleIconFile` and `--icon` in `scripts/packaging/package_macos.py` (PR #268; follows `v3.0.0-rc.1`).
 
