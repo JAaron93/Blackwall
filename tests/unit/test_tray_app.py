@@ -354,4 +354,4 @@ class TestTrayCLIAndSwiftContract:
         assert "AppIcon-1024.png" in source or "applicationIconImage" in source
         assert "NSHostingController" in source
         assert "isReleasedWhenClosed = false" in source
-        assert "About" in source.split("struct MenuContent", maxsplit=1)[1]
+        assert "onShowAbout()" in source.split("private var footerRow", maxsplit=1)[1]
