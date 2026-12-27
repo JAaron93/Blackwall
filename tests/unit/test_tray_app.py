@@ -324,3 +324,22 @@ class TestTrayCLIAndSwiftContract:
         menu_section = source.split("struct MenuContent", maxsplit=1)[1]
         assert "model.statusLabel" in menu_section
         assert "model.iconName" in menu_section
+
+    def test_swift_app_uses_branded_window_popover_ui(self) -> None:
+        source = SWIFT_SOURCE.read_text(encoding="utf-8")
+        assert ".menuBarExtraStyle(.window)" in source
+        assert "BLACKWALL" in source
+        assert "CFBundleShortVersionString" in source
+        assert "statusTint" in source
+        assert "No recent incidents" in source
+        assert "ultraThinMaterial" in source
+        # Keep the menu bar trigger strictly icon-only (no status badge or text).
+        label_section = source.split("label: {", maxsplit=1)[1].split(
+            ".menuBarExtraStyle", maxsplit=1
+        )[0]
+        assert "statusTint" not in label_section
+        assert "statusLabel" not in label_section
+        assert "Circle(" not in label_section
+        # Avoid macOS 14+-only APIs while Package.swift targets .macOS(.v13).
+        assert "symbolEffect" not in source
+        assert "ContentUnavailableView" not in source

@@ -14,7 +14,7 @@ struct BlackwallMenuBarApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(model: model)
+            MenuContent(model: model, headerIcon: Self.menuBarIcon)
         } label: {
             if let icon = Self.menuBarIcon {
                 Image(nsImage: icon)
@@ -23,7 +23,7 @@ struct BlackwallMenuBarApp: App {
                     .renderingMode(.template)
             }
         }
-        .menuBarExtraStyle(.menu)
+        .menuBarExtraStyle(.window)
     }
 
     private static func loadMenuBarTemplateImage() -> NSImage? {
@@ -104,6 +104,37 @@ final class TrayModel: ObservableObject {
         case "protected": return "Protected"
         default: return "Stopped"
         }
+    }
+
+    var statusSubtitle: String {
+        switch state {
+        case "blocked": return "Threat intercepted at gateway"
+        case "quarantine": return "Action held for review"
+        case "protected": return "Monitoring local MCP traffic"
+        default: return "Gateway daemon is offline"
+        }
+    }
+
+    var statusTint: Color {
+        switch state {
+        case "blocked": return .red
+        case "quarantine": return .orange
+        case "protected": return Color(red: 0.13, green: 0.63, blue: 0.42)
+        default: return .secondary
+        }
+    }
+
+    var isRunning: Bool {
+        state != "offline"
+    }
+
+    var appVersion: String {
+        guard let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+              !short.isEmpty
+        else {
+            return "dev"
+        }
+        return "v\(short)"
     }
 
     func refresh() {
@@ -188,20 +219,329 @@ final class TrayModel: ObservableObject {
 
 struct MenuContent: View {
     @ObservedObject var model: TrayModel
+    var headerIcon: NSImage? = nil
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8),
+    ]
 
     var body: some View {
-        Label(model.statusLabel, systemImage: model.iconName)
-        Text("Service: \(model.state == "offline" ? "Stopped" : "Running")")
-        Text("Threat signatures: \(model.signatureCount)")
-        ForEach(Array(model.incidents.prefix(3)), id: \.self) { incident in
-            Text("Recent: \(incident)")
+        VStack(alignment: .leading, spacing: 12) {
+            headerSection
+            statusCard
+            statsRow
+            incidentsSection
+            quickRegisterSection
+            Divider()
+                .opacity(0.5)
+            footerRow
         }
-        Divider()
-        Button("Register in Claude Desktop") { model.register("claude-desktop") }
-        Button("Register in Cursor") { model.register("cursor") }
-        Button("Register in Warp Terminal") { model.register("warp") }
-        Button("Register in Google Antigravity") { model.register("antigravity") }
-        Divider()
-        Button("Quit Blackwall") { NSApp.terminate(nil) }
+        .padding(14)
+        .frame(width: 320)
+        .background(.ultraThinMaterial)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var headerSection: some View {
+        ZStack {
+            // Subtle sweeping orbital hairline echoing Flared Variant 1.
+            Ellipse()
+                .stroke(Color.primary.opacity(0.07), lineWidth: 1)
+                .frame(width: 240, height: 52)
+                .rotationEffect(.degrees(-12))
+                .offset(x: 42, y: 2)
+            Ellipse()
+                .stroke(Color.primary.opacity(0.045), lineWidth: 0.8)
+                .frame(width: 256, height: 60)
+                .rotationEffect(.degrees(-12))
+                .offset(x: 42, y: 2)
+
+            HStack(spacing: 10) {
+                Group {
+                    if let icon = headerIcon {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 26, height: 22)
+                    } else {
+                        Image(systemName: "shield.checkered")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(width: 26, height: 22)
+                    }
+                }
+                .foregroundStyle(.primary)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("BLACKWALL")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .tracking(2.6)
+                        .foregroundStyle(.primary)
+                    Text("MCP Gateway")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Text(model.appVersion)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule()
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.primary.opacity(0.10), lineWidth: 0.75)
+                    )
+            }
+        }
+        .clipped()
+    }
+
+    private var statusCard: some View {
+        HStack(spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(model.statusTint.opacity(0.15))
+                    .frame(width: 38, height: 38)
+                Image(systemName: model.iconName)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(model.statusTint)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.statusLabel)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Text(model.statusSubtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(model.statusTint)
+                    .frame(width: 6.5, height: 6.5)
+                Text(model.isRunning ? "On" : "Off")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(model.statusTint)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                Capsule()
+                    .fill(model.statusTint.opacity(0.12))
+            )
+            .accessibilityLabel("Service: \(model.isRunning ? "Running" : "Stopped")")
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(model.statusTint.opacity(0.24), lineWidth: 1)
+        )
+    }
+
+    private var statsRow: some View {
+        HStack(spacing: 8) {
+            StatTile(
+                title: "Threat Signatures",
+                value: "\(model.signatureCount)",
+                systemImage: "waveform.path.ecg"
+            )
+            StatTile(
+                title: "Recent Alerts",
+                value: "\(model.incidents.count)",
+                systemImage: "bell.badge"
+            )
+        }
+    }
+
+    private var incidentsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("RECENT ACTIVITY")
+                .font(.system(size: 9.5, weight: .semibold))
+                .tracking(1.1)
+                .foregroundStyle(.secondary)
+
+            if model.incidents.isEmpty {
+                HStack(spacing: 7) {
+                    Image(systemName: "checkmark.shield")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Text("No recent incidents")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.primary.opacity(0.03))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.75)
+                )
+            } else {
+                VStack(spacing: 5) {
+                    ForEach(Array(model.incidents.prefix(3).enumerated()), id: \.offset) { _, incident in
+                        HStack(alignment: .top, spacing: 7) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(model.statusTint)
+                                .padding(.top, 1.5)
+                            Text(incident)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.035))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(Color.primary.opacity(0.06), lineWidth: 0.75)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private var quickRegisterSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("QUICK CONNECT")
+                .font(.system(size: 9.5, weight: .semibold))
+                .tracking(1.1)
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(columns: columns, spacing: 8) {
+                ToolRegisterButton(title: "Claude Desktop", systemImage: "bubble.left.and.text.bubble.right") {
+                    model.register("claude-desktop")
+                }
+                ToolRegisterButton(title: "Cursor", systemImage: "cursorarrow.rays") {
+                    model.register("cursor")
+                }
+                ToolRegisterButton(title: "Warp Terminal", systemImage: "terminal") {
+                    model.register("warp")
+                }
+                ToolRegisterButton(title: "Antigravity", systemImage: "sparkles") {
+                    model.register("antigravity")
+                }
+            }
+        }
+    }
+
+    private var footerRow: some View {
+        HStack {
+            Button {
+                model.refresh()
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                Label("Quit Blackwall", systemImage: "power")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct StatTile: View {
+    let title: String
+    let value: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(value)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                Text(title)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.primary.opacity(0.07), lineWidth: 0.75)
+        )
+    }
+}
+
+private struct ToolRegisterButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 14)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(isHovered ? 0.10 : 0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(Color.primary.opacity(isHovered ? 0.22 : 0.09), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
     }
 }
