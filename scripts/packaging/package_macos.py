@@ -475,39 +475,238 @@ def sign_macos_bundle(
     _codesign_target(app_path, identity, entitlements=None, hardened_runtime=True)
 
 
+_FINDER_LAYOUT_APPLESCRIPT = """
+on run argv
+    set mountPath to item 1 of argv
+    set appName to item 2 of argv
+    set bgName to item 3 of argv
+    set bgPath to mountPath & "/.background/" & bgName
+    tell application "Finder"
+        set dmgFolder to (POSIX file mountPath) as alias
+        tell folder dmgFolder
+            open
+            set current view of container window to icon view
+            set toolbar visible of container window to false
+            set statusbar visible of container window to false
+            set the bounds of container window to {200, 140, 800, 568}
+            set viewOptions to the icon view options of container window
+            set arrangement of viewOptions to not arranged
+            set icon size of viewOptions to 112
+            set text size of viewOptions to 13
+            set background picture of viewOptions to (POSIX file bgPath) as alias
+            set position of item appName of container window to {165, 195}
+            set position of item "Applications" of container window to {435, 195}
+            close
+            open
+            update without registering applications
+            delay 1
+            close
+        end tell
+    end tell
+end run
+""".lstrip()
+
+
+def _directory_size_bytes(root: Path) -> int:
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
+        current = Path(dirpath)
+        for fname in filenames:
+            fpath = current / fname
+            if fpath.is_symlink():
+                continue
+            try:
+                total += fpath.stat().st_size
+            except OSError:
+                continue
+    return total
+
+
+def _apply_dmg_volume_branding(
+    mount_point: Path,
+    *,
+    app_name: str,
+    background_name: str | None = None,
+    has_volume_icon: bool = False,
+    volume_icon_path: Path | None = None,
+    finder_timeout_seconds: float = 30.0,
+) -> None:
+    """Apply Finder window background layout and custom volume icon flags.
+
+    Finder is run *before* applying ``.VolumeIcon.icns`` / ``SetFile -a C``
+    because macOS Finder on newer releases can strip ``.VolumeIcon.icns`` and
+    clear the custom-icon attribute when opening and closing a mounted volume
+    window. All dynamic strings are passed through ``on run argv`` to prevent
+    AppleScript injection. If Finder automation is unavailable (for example, on
+    a headless runner), a warning is emitted so packaging still produces a valid
+    DMG.
+    """
+    setfile = shutil.which("SetFile")
+
+    if background_name is not None:
+        bg_dir = mount_point / ".background"
+        if setfile and bg_dir.is_dir():
+            subprocess.run([setfile, "-a", "V", str(bg_dir)], check=False)
+        try:
+            subprocess.run(
+                [
+                    "osascript",
+                    "-",
+                    str(mount_point),
+                    app_name,
+                    background_name,
+                ],
+                input=_FINDER_LAYOUT_APPLESCRIPT,
+                text=True,
+                capture_output=True,
+                timeout=finder_timeout_seconds,
+                check=True,
+            )
+        except (subprocess.SubprocessError, OSError) as exc:
+            print(
+                f"WARNING: Finder DMG layout step skipped ({exc}); "
+                "assets remain embedded in the DMG.",
+                file=sys.stderr,
+            )
+
+    if has_volume_icon:
+        vol_icon = mount_point / ".VolumeIcon.icns"
+        if volume_icon_path is not None and not vol_icon.is_file():
+            shutil.copy2(volume_icon_path, vol_icon)
+        if setfile:
+            subprocess.run([setfile, "-c", "icnC", str(vol_icon)], check=False)
+            subprocess.run([setfile, "-a", "C", str(mount_point)], check=False)
+        else:
+            print(
+                "WARNING: SetFile not found; skipping custom DMG volume icon flag.",
+                file=sys.stderr,
+            )
+
+
 def create_dmg(
     app_path: Path,
     dmg_path: Path,
     *,
     volume_name: str = "Blackwall",
     sign_identity: str | None = None,
+    background_path: Path | None = None,
+    volume_icon_path: Path | None = None,
 ) -> tuple[Path, Path]:
     """Create a compressed UDZO ``.dmg`` containing ``Blackwall.app`` and ``/Applications``."""
+    if background_path is not None and not background_path.is_file():
+        raise FileNotFoundError(f"DMG background image not found: {background_path}")
+    if volume_icon_path is not None and not volume_icon_path.is_file():
+        raise FileNotFoundError(f"Volume icon file not found: {volume_icon_path}")
+
     dmg_path.parent.mkdir(parents=True, exist_ok=True)
     if dmg_path.exists():
         dmg_path.unlink()
 
     with tempfile.TemporaryDirectory(prefix="blackwall-dmg-") as tmp_dir:
-        staging = Path(tmp_dir) / "staging"
+        tmp_root = Path(tmp_dir)
+        staging = tmp_root / "staging"
         staging.mkdir(parents=True, exist_ok=True)
         shutil.copytree(app_path, staging / app_path.name, symlinks=True)
         (staging / "Applications").symlink_to("/Applications")
 
-        subprocess.run(
-            [
-                "hdiutil",
-                "create",
-                "-volname",
-                volume_name,
-                "-srcfolder",
-                str(staging),
-                "-ov",
-                "-format",
-                "UDZO",
-                str(dmg_path),
-            ],
-            check=True,
-        )
+        bg_name: str | None = None
+        if background_path is not None:
+            bg_dir = staging / ".background"
+            bg_dir.mkdir(parents=True, exist_ok=True)
+            bg_name = background_path.name
+            shutil.copy2(background_path, bg_dir / bg_name)
+
+        if volume_icon_path is not None:
+            shutil.copy2(volume_icon_path, staging / ".VolumeIcon.icns")
+
+        if background_path is None and volume_icon_path is None:
+            subprocess.run(
+                [
+                    "hdiutil",
+                    "create",
+                    "-volname",
+                    volume_name,
+                    "-srcfolder",
+                    str(staging),
+                    "-ov",
+                    "-format",
+                    "UDZO",
+                    str(dmg_path),
+                ],
+                check=True,
+            )
+        else:
+            rw_dmg = tmp_root / "staging.dmg"
+            mount_point = tmp_root / "mnt"
+            mount_point.mkdir(parents=True, exist_ok=True)
+            size_mb = max(24, (_directory_size_bytes(staging) // (1024 * 1024)) + 24)
+            subprocess.run(
+                [
+                    "hdiutil",
+                    "create",
+                    "-volname",
+                    volume_name,
+                    "-srcfolder",
+                    str(staging),
+                    "-fs",
+                    "HFS+",
+                    "-size",
+                    f"{size_mb}m",
+                    "-ov",
+                    "-format",
+                    "UDRW",
+                    str(rw_dmg),
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    "hdiutil",
+                    "attach",
+                    str(rw_dmg),
+                    "-readwrite",
+                    "-noverify",
+                    "-noautoopen",
+                    "-nobrowse",
+                    "-mountpoint",
+                    str(mount_point),
+                ],
+                check=True,
+            )
+            try:
+                _apply_dmg_volume_branding(
+                    mount_point,
+                    app_name=app_path.name,
+                    background_name=bg_name,
+                    has_volume_icon=volume_icon_path is not None,
+                    volume_icon_path=volume_icon_path,
+                )
+                if hasattr(os, "sync"):
+                    os.sync()
+            finally:
+                detach = subprocess.run(
+                    ["hdiutil", "detach", str(mount_point)],
+                    check=False,
+                )
+                if detach.returncode != 0:
+                    subprocess.run(
+                        ["hdiutil", "detach", "-force", str(mount_point)],
+                        check=False,
+                    )
+            subprocess.run(
+                [
+                    "hdiutil",
+                    "convert",
+                    str(rw_dmg),
+                    "-format",
+                    "UDZO",
+                    "-imagekey",
+                    "zlib-level=9",
+                    "-o",
+                    str(dmg_path),
+                ],
+                check=True,
+            )
 
     if sign_identity and sign_identity != "-":
         _codesign_target(dmg_path, sign_identity, hardened_runtime=False)
@@ -530,6 +729,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--entitlements", default=None, type=Path)
     parser.add_argument("--icon", default=None, type=Path)
     parser.add_argument("--menu-bar-icon", default=None, type=Path)
+    parser.add_argument("--dmg-background", default=None, type=Path)
+    parser.add_argument("--volume-icon", default=None, type=Path)
     parser.add_argument("--skip-smoke-test", action="store_true")
     return parser.parse_args(argv)
 
@@ -564,6 +765,8 @@ def main(argv: list[str] | None = None) -> int:
         app_path,
         args.output_dir / dmg_filename,
         sign_identity=args.sign_identity,
+        background_path=args.dmg_background,
+        volume_icon_path=args.volume_icon,
     )
     print(f"Created {dmg_path} ({sha_path})")
     return 0

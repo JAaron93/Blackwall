@@ -142,6 +142,163 @@ class TestArchAndBundleAssembly:
         plist = plistlib.loads((app_path / "Contents" / "Info.plist").read_bytes())
         assert "CFBundleIconFile" not in plist
 
+    def test_dmg_branding_assets_exist_and_create_dmg_stages_them(
+        self, tmp_path: Path
+    ) -> None:
+        from scripts.packaging import package_macos
+
+        resources = REPO_ROOT / "macos" / "BlackwallApp" / "Resources"
+        bg_path = resources / "dmg-background.png"
+        vol_icon_path = resources / "VolumeIcon.icns"
+        vol_src_path = resources / "VolumeIcon-1024.png"
+
+        assert bg_path.is_file()
+        assert bg_path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        assert vol_src_path.is_file()
+        assert vol_src_path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        assert vol_icon_path.is_file()
+        assert vol_icon_path.read_bytes()[:4] == b"icns"
+
+        app_path = tmp_path / "Blackwall.app"
+        app_path.mkdir()
+        (app_path / "placeholder").write_text("ok", encoding="utf-8")
+        dmg_path = tmp_path / "Blackwall-Intel.dmg"
+
+        recorded: list[list[str]] = []
+        staged_files: dict[str, bool] = {}
+
+        def _fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            recorded.append(cmd)
+            if cmd[:2] == ["hdiutil", "create"]:
+                src_idx = cmd.index("-srcfolder") + 1
+                staging = Path(cmd[src_idx])
+                staged_files["bg"] = (staging / ".background" / bg_path.name).is_file()
+                staged_files["vol_icon"] = (staging / ".VolumeIcon.icns").is_file()
+                staged_files["apps"] = (staging / "Applications").is_symlink()
+                out_path = Path(cmd[-1])
+                out_path.write_bytes(b"fake-rw-dmg")
+            elif cmd[:2] == ["hdiutil", "convert"]:
+                out_idx = cmd.index("-o") + 1
+                Path(cmd[out_idx]).write_bytes(b"fake-udzo-dmg")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with (
+            patch.object(package_macos.subprocess, "run", side_effect=_fake_run),
+            patch.object(package_macos, "_apply_dmg_volume_branding") as mock_brand,
+        ):
+            built_dmg, sha_path = package_macos.create_dmg(
+                app_path,
+                dmg_path,
+                background_path=bg_path,
+                volume_icon_path=vol_icon_path,
+            )
+
+        assert built_dmg == dmg_path
+        assert dmg_path.is_file()
+        assert sha_path.is_file()
+        assert staged_files == {"bg": True, "vol_icon": True, "apps": True}
+        assert any(cmd[:2] == ["hdiutil", "create"] and "UDRW" in cmd for cmd in recorded)
+        assert any(cmd[:2] == ["hdiutil", "attach"] for cmd in recorded)
+        assert any(cmd[:2] == ["hdiutil", "detach"] for cmd in recorded)
+        assert any(cmd[:2] == ["hdiutil", "convert"] and "UDZO" in cmd for cmd in recorded)
+        mock_brand.assert_called_once()
+
+    def test_create_dmg_fails_fast_on_missing_branding_assets(
+        self, tmp_path: Path
+    ) -> None:
+        from scripts.packaging import package_macos
+
+        app_path = tmp_path / "Blackwall.app"
+        app_path.mkdir()
+        dmg_path = tmp_path / "Blackwall.dmg"
+        missing = tmp_path / "missing.png"
+
+        with pytest.raises(FileNotFoundError, match="background"):
+            package_macos.create_dmg(app_path, dmg_path, background_path=missing)
+        with pytest.raises(FileNotFoundError, match="Volume icon"):
+            package_macos.create_dmg(app_path, dmg_path, volume_icon_path=missing)
+
+    def test_dmg_branding_detaches_even_when_branding_step_fails(
+        self, tmp_path: Path
+    ) -> None:
+        from scripts.packaging import package_macos
+
+        bg_path = REPO_ROOT / "macos" / "BlackwallApp" / "Resources" / "dmg-background.png"
+        app_path = tmp_path / "Blackwall.app"
+        app_path.mkdir()
+        dmg_path = tmp_path / "Blackwall-AppleSilicon.dmg"
+        detached = False
+
+        def _fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            nonlocal detached
+            if cmd[:2] == ["hdiutil", "create"]:
+                Path(cmd[-1]).write_bytes(b"rw")
+            elif cmd[:2] == ["hdiutil", "detach"]:
+                detached = True
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with (
+            patch.object(package_macos.subprocess, "run", side_effect=_fake_run),
+            patch.object(
+                package_macos,
+                "_apply_dmg_volume_branding",
+                side_effect=RuntimeError("boom"),
+            ),
+            pytest.raises(RuntimeError, match="boom"),
+        ):
+            package_macos.create_dmg(app_path, dmg_path, background_path=bg_path)
+
+        assert detached is True
+
+    def test_apply_dmg_volume_branding_uses_argv_and_graceful_finder_fallback(
+        self, tmp_path: Path
+    ) -> None:
+        from scripts.packaging import package_macos
+
+        mnt = tmp_path / "mnt"
+        mnt.mkdir()
+        (mnt / ".VolumeIcon.icns").write_bytes(b"icns")
+        (mnt / ".background").mkdir()
+        (mnt / ".background" / "dmg-background.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+        calls: list[list[str]] = []
+
+        def _fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(cmd)
+            if cmd[0] == "osascript":
+                raise subprocess.TimeoutExpired(cmd, timeout=30)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with (
+            patch.object(package_macos.shutil, "which", return_value="/usr/bin/SetFile"),
+            patch.object(package_macos.subprocess, "run", side_effect=_fake_run),
+        ):
+            package_macos._apply_dmg_volume_branding(
+                mnt,
+                app_name="Blackwall.app",
+                background_name="dmg-background.png",
+                has_volume_icon=True,
+            )
+
+        assert any(
+            Path(cmd[0]).name == "SetFile" and "-a" in cmd and "C" in cmd for cmd in calls
+        )
+        osa_calls = [cmd for cmd in calls if cmd[0] == "osascript"]
+        assert len(osa_calls) == 1
+        osa_cmd = osa_calls[0]
+        assert str(mnt) in osa_cmd[-3:]
+        assert "Blackwall.app" in osa_cmd[-3:]
+        assert "dmg-background.png" in osa_cmd[-3:]
+
+        # Custom volume icon attribute must be applied *after* Finder layout.
+        osa_idx = next(i for i, cmd in enumerate(calls) if cmd[0] == "osascript")
+        vol_attr_idx = next(
+            i
+            for i, cmd in enumerate(calls)
+            if Path(cmd[0]).name == "SetFile" and "-a" in cmd and "C" in cmd
+        )
+        assert vol_attr_idx > osa_idx
+
     def test_assemble_app_bundle_and_verify_clean_closure(self, tmp_path: Path) -> None:
         swift_bin = tmp_path / "BlackwallApp"
         swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
@@ -338,6 +495,10 @@ class TestGitHubReleaseWorkflowContract:
         assert (
             "--menu-bar-icon macos/BlackwallApp/Resources/MenuBarIconTemplate.png" in raw
         )
+        assert (
+            "--dmg-background macos/BlackwallApp/Resources/dmg-background.png" in raw
+        )
+        assert "--volume-icon macos/BlackwallApp/Resources/VolumeIcon.icns" in raw
         assert "--require-hashes" in raw
         assert "--no-hashes" not in raw
         assert "Developer ID signing secrets are required for tagged releases" not in raw
