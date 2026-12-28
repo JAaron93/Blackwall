@@ -142,6 +142,46 @@ class TestArchAndBundleAssembly:
         plist = plistlib.loads((app_path / "Contents" / "Info.plist").read_bytes())
         assert "CFBundleIconFile" not in plist
 
+    def test_assemble_app_bundle_embeds_notification_badge_resources(
+        self, tmp_path: Path
+    ) -> None:
+        resources = REPO_ROOT / "macos" / "BlackwallApp" / "Resources"
+        blocked = resources / "NotifyBlocked.png"
+        quarantine = resources / "NotifyQuarantine.png"
+        assert blocked.is_file()
+        assert blocked.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        assert quarantine.is_file()
+        assert quarantine.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+        swift_bin = tmp_path / "BlackwallApp"
+        swift_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
+        py_runtime = tmp_path / "python_dist"
+        (py_runtime / "bin").mkdir(parents=True)
+        (py_runtime / "bin" / "python3").write_bytes(b"\xcf\xfa\xed\xfe\x00\x00\x00\x00")
+
+        app_path = tmp_path / "Blackwall.app"
+        assemble_app_bundle(
+            swift_bin,
+            py_runtime,
+            app_path,
+            normalize_release_version("v3.0.0-rc.1"),
+            extra_resources=(blocked, quarantine),
+        )
+        assert (app_path / "Contents" / "Resources" / "NotifyBlocked.png").read_bytes() == blocked.read_bytes()
+        assert (app_path / "Contents" / "Resources" / "NotifyQuarantine.png").read_bytes() == quarantine.read_bytes()
+        plist = plistlib.loads((app_path / "Contents" / "Info.plist").read_bytes())
+        assert "CFBundleIconFile" not in plist
+
+        missing = tmp_path / "missing-badge.png"
+        with pytest.raises(FileNotFoundError, match="Resource file not found"):
+            assemble_app_bundle(
+                swift_bin,
+                py_runtime,
+                app_path,
+                normalize_release_version("v3.0.0-rc.1"),
+                extra_resources=(missing,),
+            )
+
     def test_dmg_branding_assets_exist_and_create_dmg_stages_them(
         self, tmp_path: Path
     ) -> None:
@@ -495,6 +535,8 @@ class TestGitHubReleaseWorkflowContract:
         assert (
             "--menu-bar-icon macos/BlackwallApp/Resources/MenuBarIconTemplate.png" in raw
         )
+        assert "--resource macos/BlackwallApp/Resources/NotifyBlocked.png" in raw
+        assert "--resource macos/BlackwallApp/Resources/NotifyQuarantine.png" in raw
         assert (
             "--dmg-background macos/BlackwallApp/Resources/dmg-background.png" in raw
         )

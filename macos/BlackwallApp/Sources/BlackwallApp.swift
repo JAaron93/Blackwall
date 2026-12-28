@@ -205,12 +205,60 @@ final class TrayModel: ObservableObject {
         content.title = event["title"] as? String ?? "Blackwall"
         content.body = event["body"] as? String ?? ""
         content.sound = .default
+        var stagedAttachmentURL: URL?
+        if let (attachment, tempURL) = makeNotificationAttachment(for: event) {
+            content.attachments = [attachment]
+            stagedAttachmentURL = tempURL
+        }
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
             trigger: nil
         )
-        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if error != nil, let url = stagedAttachmentURL {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
+    private func makeNotificationAttachment(
+        for event: [String: Any]
+    ) -> (UNNotificationAttachment, URL)? {
+        let rawState = (event["state"] as? String)?.lowercased()
+        let rawTitle = (event["title"] as? String)?.lowercased() ?? ""
+        let filename: String
+        if rawState == "blocked" || (rawState == nil && rawTitle.contains("blocked")) {
+            filename = "NotifyBlocked.png"
+        } else if rawState == "quarantine" || (rawState == nil && rawTitle.contains("quarantine")) {
+            filename = "NotifyQuarantine.png"
+        } else {
+            return nil
+        }
+
+        guard let sourceURL = Bundle.main.resourceURL?.appendingPathComponent(filename),
+              FileManager.default.fileExists(atPath: sourceURL.path)
+        else {
+            return nil
+        }
+
+        // UNNotificationAttachment moves the URL it receives into the system
+        // attachment store; always stage a temporary copy so Contents/Resources
+        // remains intact and code-signature valid.
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString)-\(filename)")
+        do {
+            try FileManager.default.copyItem(at: sourceURL, to: tempURL)
+            let attachment = try UNNotificationAttachment(
+                identifier: UUID().uuidString,
+                url: tempURL,
+                options: nil
+            )
+            return (attachment, tempURL)
+        } catch {
+            try? FileManager.default.removeItem(at: tempURL)
+            return nil
+        }
     }
 
     func register(_ tool: String) {

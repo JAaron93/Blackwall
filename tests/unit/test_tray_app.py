@@ -379,3 +379,14 @@ class TestTrayCLIAndSwiftContract:
         helper_end = source.index("    private static func showError(", helper_start)
         helper_body = source[helper_start:helper_end]
         assert "waitUntilExit()" in helper_body
+
+    def test_swift_app_attaches_per_verdict_notification_badges(self) -> None:
+        source = SWIFT_SOURCE.read_text(encoding="utf-8")
+        assert "UNNotificationAttachment" in source
+        assert "NotifyBlocked.png" in source
+        assert "NotifyQuarantine.png" in source
+        # Must copy out of Contents/Resources before attaching because UNNotificationAttachment
+        # moves the provided file URL into the system attachment store.
+        assert "temporaryDirectory" in source
+        assert "copyItem(at:" in source
+        assert "content.attachments" in source
