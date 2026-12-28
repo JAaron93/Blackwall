@@ -216,7 +216,7 @@ final class TrayModel: ObservableObject {
             trigger: nil
         )
         UNUserNotificationCenter.current().add(request) { error in
-            if error != nil, let url = stagedAttachmentURL {
+            if let url = stagedAttachmentURL {
                 try? FileManager.default.removeItem(at: url)
             }
         }
