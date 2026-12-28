@@ -214,11 +214,37 @@ final class TrayModel: ObservableObject {
     }
 
     func register(_ tool: String) {
+        let cliPrefix = self.cliPrefix
+        let bundledCLI = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/MacOS/blackwall")
+        // Run the CLI subprocess off the MainActor so polling, menu rendering and
+        // popover interaction stay responsive while registration is in flight.
+        Task.detached(priority: .userInitiated) {
+            if case .failed(let message) = TrayModel.runRegistration(
+                tool: tool,
+                cliPrefix: cliPrefix,
+                bundledCLI: bundledCLI
+            ) {
+                await MainActor.run {
+                    TrayModel.showError(message)
+                }
+            }
+        }
+    }
+
+    private enum RegistrationResult {
+        case success
+        case failed(String)
+    }
+
+    private nonisolated static func runRegistration(
+        tool: String,
+        cliPrefix: [String],
+        bundledCLI: URL
+    ) -> RegistrationResult {
         let process = Process()
         // cliPrefix comes from blackwall.gateway.service.resolve_executable():
         // either ["blackwall"] or ["python", "-m", "blackwall.cli"].
-        let bundledCLI = Bundle.main.bundleURL
-            .appendingPathComponent("Contents/MacOS/blackwall")
         if !cliPrefix.isEmpty {
             process.executableURL = URL(fileURLWithPath: cliPrefix[0])
             process.arguments = Array(cliPrefix.dropFirst()) + ["tray", "register", "--tool", tool]
@@ -233,14 +259,15 @@ final class TrayModel: ObservableObject {
             try process.run()
             process.waitUntilExit()
             if process.terminationStatus != 0 {
-                showError("Registration failed for \(tool) (exit \(process.terminationStatus)).")
+                return .failed("Registration failed for \(tool) (exit \(process.terminationStatus)).")
             }
+            return .success
         } catch {
-            showError("Could not launch Blackwall for \(tool): \(error.localizedDescription)")
+            return .failed("Could not launch Blackwall for \(tool): \(error.localizedDescription)")
         }
     }
 
-    private func showError(_ message: String) {
+    private static func showError(_ message: String) {
         let alert = NSAlert()
         alert.messageText = "Blackwall"
         alert.informativeText = message
