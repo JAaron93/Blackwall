@@ -343,3 +343,15 @@ class TestTrayCLIAndSwiftContract:
         # Avoid macOS 14+-only APIs while Package.swift targets .macOS(.v13).
         assert "symbolEffect" not in source
         assert "ContentUnavailableView" not in source
+
+    def test_swift_app_provides_custom_about_window(self) -> None:
+        source = SWIFT_SOURCE.read_text(encoding="utf-8")
+        assert "struct AboutView" in source
+        assert "showAboutWindow" in source
+        assert "CFBundleVersion" in source
+        assert "Apache-2.0" in source
+        assert "https://github.com/JAaron93/Blackwall" in source
+        assert "AppIcon-1024.png" in source or "applicationIconImage" in source
+        assert "NSHostingController" in source
+        assert "isReleasedWhenClosed = false" in source
+        assert "onShowAbout()" in source.split("private var footerRow", maxsplit=1)[1]

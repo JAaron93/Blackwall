@@ -14,7 +14,11 @@ struct BlackwallMenuBarApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(model: model, headerIcon: Self.menuBarIcon)
+            MenuContent(
+                model: model,
+                headerIcon: Self.menuBarIcon,
+                onShowAbout: { appDelegate.showAboutWindow() }
+            )
         } label: {
             if let icon = Self.menuBarIcon {
                 Image(nsImage: icon)
@@ -41,6 +45,8 @@ struct BlackwallMenuBarApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private var aboutWindow: NSWindow?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -53,6 +59,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         completionHandler([.banner, .sound])
+    }
+
+    @MainActor
+    func showAboutWindow() {
+        if let existing = aboutWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let hostingController = NSHostingController(rootView: AboutView())
+        let window = NSWindow(contentViewController: hostingController)
+        window.title = "About Blackwall"
+        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear
+        window.setContentSize(NSSize(width: 340, height: 376))
+        window.center()
+        aboutWindow = window
+
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 }
 
@@ -220,6 +251,7 @@ final class TrayModel: ObservableObject {
 struct MenuContent: View {
     @ObservedObject var model: TrayModel
     var headerIcon: NSImage? = nil
+    var onShowAbout: () -> Void = {}
 
     private let columns = [
         GridItem(.flexible(), spacing: 8),
@@ -449,11 +481,20 @@ struct MenuContent: View {
     }
 
     private var footerRow: some View {
-        HStack {
+        HStack(spacing: 12) {
             Button {
                 model.refresh()
             } label: {
                 Label("Refresh", systemImage: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+
+            Button {
+                onShowAbout()
+            } label: {
+                Label("About", systemImage: "info.circle")
                     .font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.plain)
@@ -537,6 +578,160 @@ private struct ToolRegisterButton: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .stroke(Color.primary.opacity(isHovered ? 0.22 : 0.09), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}
+
+struct AboutView: View {
+    private static let repoURL = URL(string: "https://github.com/JAaron93/Blackwall")!
+    private static let releasesURL = URL(string: "https://github.com/JAaron93/Blackwall/releases")!
+    private static let changelogURL = URL(
+        string: "https://github.com/JAaron93/Blackwall/blob/main/CHANGELOG.md"
+    )!
+
+    private var appIcon: NSImage? {
+        if let url = Bundle.main.resourceURL?.appendingPathComponent("AppIcon-1024.png"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApp.applicationIconImage
+    }
+
+    private var versionDescription: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String
+        let build = info?["CFBundleVersion"] as? String
+        if let short, !short.isEmpty {
+            if let build, !build.isEmpty, build != short {
+                return "Version \(short) (Build \(build))"
+            }
+            return "Version \(short)"
+        }
+        return "Development Build"
+    }
+
+    var body: some View {
+        ZStack {
+            // Subtle orbital hairline rings echoing Flared Variant 1.
+            Ellipse()
+                .stroke(Color.primary.opacity(0.065), lineWidth: 1.2)
+                .frame(width: 390, height: 112)
+                .rotationEffect(.degrees(-18))
+                .offset(x: 6, y: -62)
+            Ellipse()
+                .stroke(Color.primary.opacity(0.04), lineWidth: 0.9)
+                .frame(width: 416, height: 128)
+                .rotationEffect(.degrees(-18))
+                .offset(x: 6, y: -62)
+
+            VStack(spacing: 14) {
+                Spacer(minLength: 10)
+
+                Group {
+                    if let icon = appIcon {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .scaledToFit()
+                    } else {
+                        Image(systemName: "shield.checkered")
+                            .resizable()
+                            .scaledToFit()
+                            .padding(18)
+                    }
+                }
+                .frame(width: 96, height: 96)
+                .shadow(color: Color.black.opacity(0.18), radius: 14, x: 0, y: 6)
+
+                VStack(spacing: 3) {
+                    Text("BLACKWALL")
+                        .font(.system(size: 18, weight: .semibold))
+                        .tracking(4.2)
+                        .foregroundStyle(.primary)
+                    Text("Agentic Security Firewall")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(versionDescription)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule()
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.primary.opacity(0.10), lineWidth: 0.75)
+                    )
+
+                VStack(spacing: 3) {
+                    Text("macOS MCP Gateway • Single-Host Core")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Text("Apache-2.0 License")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary.opacity(0.85))
+                }
+                .padding(.top, 2)
+
+                HStack(spacing: 8) {
+                    AboutLinkButton(title: "GitHub", systemImage: "chevron.left.forwardslash.chevron.right") {
+                        NSWorkspace.shared.open(Self.repoURL)
+                    }
+                    AboutLinkButton(title: "Releases", systemImage: "shippingbox") {
+                        NSWorkspace.shared.open(Self.releasesURL)
+                    }
+                    AboutLinkButton(title: "Changelog", systemImage: "doc.text") {
+                        NSWorkspace.shared.open(Self.changelogURL)
+                    }
+                }
+                .padding(.top, 4)
+
+                Spacer(minLength: 4)
+
+                Text("© 2026 Blackwall Contributors")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary.opacity(0.75))
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 20)
+        }
+        .frame(width: 340, height: 376)
+        .background(.ultraThinMaterial)
+    }
+}
+
+private struct AboutLinkButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 10, weight: .medium))
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(isHovered ? 0.11 : 0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.primary.opacity(isHovered ? 0.24 : 0.10), lineWidth: 0.75)
             )
         }
         .buttonStyle(.plain)
