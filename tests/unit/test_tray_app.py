@@ -355,3 +355,27 @@ class TestTrayCLIAndSwiftContract:
         assert "NSHostingController" in source
         assert "isReleasedWhenClosed = false" in source
         assert "onShowAbout()" in source.split("private var footerRow", maxsplit=1)[1]
+
+    def test_swift_registration_does_not_block_main_actor(self) -> None:
+        source = SWIFT_SOURCE.read_text(encoding="utf-8")
+        register_start = source.index("    func register(_ tool: String) {")
+        boundaries = [
+            source.find(marker, register_start)
+            for marker in (
+                "    private enum RegistrationResult",
+                "    private func showError",
+                "    private static func showError",
+            )
+        ]
+        register_end = min(index for index in boundaries if index != -1)
+        register_body = source[register_start:register_end]
+        assert "Task.detached" in register_body, "registration must run off the MainActor"
+        assert "waitUntilExit()" not in register_body, (
+            "synchronous process.waitUntilExit() blocks the MainActor inside register(_:)"
+        )
+        assert "await MainActor.run" in register_body
+        assert "TrayModel.showError(message)" in register_body
+        helper_start = source.index("    private nonisolated static func runRegistration(")
+        helper_end = source.index("    private static func showError(", helper_start)
+        helper_body = source[helper_start:helper_end]
+        assert "waitUntilExit()" in helper_body
