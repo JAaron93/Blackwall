@@ -11,7 +11,7 @@ features = ["pyo3/extension-module"]
 
 [project]
 name = "blackwall"
-version = "3.0.0rc1"
+version = "3.0.0rc2"
 description = "Blackwall Agentic Firewall"
 readme = "README.md"
 requires-python = ">=3.14.0"
