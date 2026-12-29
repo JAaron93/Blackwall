@@ -402,6 +402,12 @@ class TestTrayCLIAndSwiftContract:
         assert "Skip for now" in source
         # Reuses single TrayModel instance on AppDelegate to avoid duplicate timers.
         assert "appDelegate.model" in source
+        assert "@StateObject private var model = TrayModel()" not in source
+        assert source.count("TrayModel()") == 1
+        # Auto-present gate and manual traffic-light close persistence.
+        assert "if !UserDefaults.standard.bool(forKey: Self.onboardingCompletedKey)" in source
+        assert "window.delegate = self" in source
+        assert "func windowWillClose(" in source
         # Keep macOS 13 compatibility.
         assert "symbolEffect" not in source
         assert "ContentUnavailableView" not in source

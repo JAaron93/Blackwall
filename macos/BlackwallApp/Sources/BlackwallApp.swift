@@ -43,7 +43,7 @@ struct BlackwallMenuBarApp: App {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, NSWindowDelegate {
     static let onboardingCompletedKey = "hasCompletedOnboarding"
 
     @MainActor lazy var model = TrayModel()
@@ -127,10 +127,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         window.backgroundColor = .clear
         window.setContentSize(NSSize(width: 420, height: 500))
         window.center()
+        window.delegate = self
         onboardingWindow = window
 
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closedWindow = notification.object as? NSWindow else { return }
+        MainActor.assumeIsolated {
+            if closedWindow === onboardingWindow {
+                UserDefaults.standard.set(true, forKey: Self.onboardingCompletedKey)
+            }
+        }
     }
 }
 
