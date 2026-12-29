@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -228,6 +229,7 @@ def assemble_app_bundle(
     *,
     icon_path: Path | None = None,
     menu_bar_icon_path: Path | None = None,
+    extra_resources: Sequence[Path] = (),
 ) -> Path:
     """Assemble ``Blackwall.app`` with native Swift UI and bundled Python runtime."""
     if not swift_binary.is_file():
@@ -240,6 +242,9 @@ def assemble_app_bundle(
         raise FileNotFoundError(f"App icon file not found: {icon_path}")
     if menu_bar_icon_path is not None and not menu_bar_icon_path.is_file():
         raise FileNotFoundError(f"Menu bar icon file not found: {menu_bar_icon_path}")
+    for res_path in extra_resources:
+        if not res_path.is_file():
+            raise FileNotFoundError(f"Resource file not found: {res_path}")
     _find_python_executable(python_runtime_dir)
 
     if output_app.exists():
@@ -259,6 +264,8 @@ def assemble_app_bundle(
         shutil.copy2(icon_path, resources_dir / icon_path.name)
     if menu_bar_icon_path is not None:
         shutil.copy2(menu_bar_icon_path, resources_dir / menu_bar_icon_path.name)
+    for res_path in extra_resources:
+        shutil.copy2(res_path, resources_dir / res_path.name)
 
     app_binary = macos_dir / "BlackwallApp"
     shutil.copy2(swift_binary, app_binary)
@@ -729,6 +736,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--entitlements", default=None, type=Path)
     parser.add_argument("--icon", default=None, type=Path)
     parser.add_argument("--menu-bar-icon", default=None, type=Path)
+    parser.add_argument("--resource", action="append", default=[], type=Path)
     parser.add_argument("--dmg-background", default=None, type=Path)
     parser.add_argument("--volume-icon", default=None, type=Path)
     parser.add_argument("--skip-smoke-test", action="store_true")
@@ -753,6 +761,7 @@ def main(argv: list[str] | None = None) -> int:
         version,
         icon_path=args.icon,
         menu_bar_icon_path=args.menu_bar_icon,
+        extra_resources=args.resource,
     )
     verify_dependency_closure(app_path)
 

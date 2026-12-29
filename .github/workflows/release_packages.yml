@@ -160,6 +160,8 @@ jobs:
             --sign-identity "$SIGN_IDENTITY" \
             --icon macos/BlackwallApp/Resources/Blackwall.icns \
             --menu-bar-icon macos/BlackwallApp/Resources/MenuBarIconTemplate.png \
+            --resource macos/BlackwallApp/Resources/NotifyBlocked.png \
+            --resource macos/BlackwallApp/Resources/NotifyQuarantine.png \
             --dmg-background macos/BlackwallApp/Resources/dmg-background.png \
             --volume-icon macos/BlackwallApp/Resources/VolumeIcon.icns \
             --entitlements scripts/packaging/entitlements.plist
