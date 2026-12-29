@@ -5,6 +5,7 @@ All notable user-facing changes, new features, and breaking changes for Blackwal
 ## [Unreleased]
 
 ### Added
+- **First-Launch Onboarding Window (`Blackwall.app`):** Added a frosted Light/Dark `OnboardingView` window shown automatically once on first launch (`hasCompletedOnboarding` in `UserDefaults.standard`) with live gateway daemon status, copyable CLI setup command, 2×2 AI tool Quick Connect grid, and a menu bar tip; re-openable anytime from **About → Setup**.
 - **Per-Verdict macOS Notification Badges (`Blackwall.app`):** Added Flared Variant 1 verdict thumbnail badges (`NotifyBlocked.png` and `NotifyQuarantine.png`, `256×256`) attached via `UNNotificationAttachment` from temporary copies so `Contents/Resources/` stays intact and code-signature valid; bundled via repeatable `--resource` in `scripts/packaging/package_macos.py`.
 - **Custom `About Blackwall` Window (`Blackwall.app`):** Added a frosted Light/Dark `AboutView` window displaying the Flared Variant 1 app icon, `CFBundleShortVersionString` / `CFBundleVersion` badge, Apache-2.0 license metadata, and links to GitHub, Releases, and Changelog, accessible from the popover's `About` footer button.
 - **Branded macOS Menu Bar Popover UI (`Blackwall.app`):** Upgraded `MenuBarExtra` from a plain system menu to a frosted Light/Dark adaptive SwiftUI popover (`.menuBarExtraStyle(.window)`) featuring the `"BW"` header mark, version pill, color-coded protection status card, signature/alert stat tiles, recent incident rows, and a 2×2 Quick Connect grid.
